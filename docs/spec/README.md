@@ -10,7 +10,7 @@ This is the normative specification of the Garlic programming language. The desi
 | --- | --- | --- | --- |
 | 1 | Lexical structure | [01-lexical-structure.md](01-lexical-structure.md) | Draft |
 | 2 | Syntax (grammar) | [02-syntax.md](02-syntax.md) | Draft |
-| 3 | Types | 03-types.md | Not started |
+| 3 | Types | [03-types.md](03-types.md) | Draft |
 | 4 | Conversions and arithmetic | 04-conversions.md | Not started |
 | 5 | Expressions | 05-expressions.md | Not started |
 | 6 | Statements and control flow | 06-statements.md | Not started |
