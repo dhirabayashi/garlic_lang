@@ -142,13 +142,14 @@ When the implementation reaches a line terminator (or a block comment acting lik
     - an identifier
     - a literal (integer, `BigInt`, floating-point, character, or string)
     - one of the keywords `true`, `false`, `null`, `this`, `super`, `return`, `break`, `continue`
+    - the keyword `class` immediately preceded by the token `::` (as in `String::class`)
     - a label reference ([1.7.3](#173-labels-and-annotations))
     - one of the tokens `)`, `]`, `}`, `>`, `*`, `?`, `!!`, `++`, `--`
 3. The first token after the line terminator, skipping whitespace, comments, and further line terminators, is not one of the *continuation tokens*: `.`, `?.`, `?:`, `&&`, `||`.
 
 At the end of the source file, a semicolon is inserted after the last token if conditions 1 and 2 hold.
 
-An inserted semicolon and an explicit semicolon may be adjacent (for example a line ending in `x` followed by a line containing only `;`). The grammar (chapter 2) permits empty statements, so this is not an error.
+An inserted semicolon and an explicit semicolon may be adjacent (for example a line ending in `x` followed by a line containing only `;`). The grammar permits empty statements ([2.1.1](02-syntax.md#211-separated-lists)), so this is not an error.
 
 ### 1.5.3 Consequences (informative)
 
@@ -187,9 +188,9 @@ The following consequences apply to code outside `( )`, `[ ]`, and template `${ 
 
 - The `{` that begins the body of `if`, `for`, `while`, `when`, a function, or a class must be on the same line as the end of its header. Otherwise a semicolon is inserted before it.
 - `return` at the end of a line returns no value. The expression on the next line is a separate statement.
-- An annotation on its own line is followed by an inserted semicolon (for example after `@BufferedOutput` or after `@Suppress("x")`). The grammar (chapter 2) permits semicolons between annotations and the declaration they annotate.
+- An annotation on its own line is followed by an inserted semicolon (for example after `@BufferedOutput` or after `@Suppress("x")`). The grammar permits semicolons between annotations and the declaration they annotate ([2.3](02-syntax.md#23-annotations-and-modifiers)).
 
-**[Provisional]** The set of continuation tokens and the treatment of `>` and `*` will be reviewed once the grammar in chapter 2 is written.
+**[Provisional]** The set of continuation tokens and the treatment of `>` and `*` were reviewed against the grammar in [2.8](02-syntax.md#28-interaction-with-semicolon-insertion-informative), and are retained for now.
 
 ## 1.6 Keywords
 
@@ -249,7 +250,7 @@ Notes:
 1. `&` alone is not a token. A token beginning with `&` MUST be one of `&&`, `&+`, `&-`, `&*`, `&+=`, `&-=`, and `&*=`.
 2. `!in` and `!is` are single tokens only when the character after `in` or `is` is not a letter_continue character. For example, `!inside` is the token `!` followed by the identifier `inside`.
 3. `as?` is a single token. No whitespace is allowed between `as` and `?`.
-4. `_` is a reserved token used for unused parameters and similar positions (chapter 2).
+4. `_` is a reserved token used for unused lambda parameters, destructuring entries, `for` variables, and setter parameters ([2.4.3](02-syntax.md#243-properties-and-local-variables), [2.6.11](02-syntax.md#2611-lambdas-and-anonymous-functions)).
 
 ### 1.7.1 Bitwise operators
 

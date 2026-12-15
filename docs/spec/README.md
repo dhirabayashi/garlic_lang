@@ -9,7 +9,7 @@ This is the normative specification of the Garlic programming language. The desi
 | # | Chapter | File | Status |
 | --- | --- | --- | --- |
 | 1 | Lexical structure | [01-lexical-structure.md](01-lexical-structure.md) | Draft |
-| 2 | Syntax (grammar) | 02-syntax.md | Not started |
+| 2 | Syntax (grammar) | [02-syntax.md](02-syntax.md) | Draft |
 | 3 | Types | 03-types.md | Not started |
 | 4 | Conversions and arithmetic | 04-conversions.md | Not started |
 | 5 | Expressions | 05-expressions.md | Not started |
@@ -58,4 +58,4 @@ Repetition  = "{" Expression "}" .
 
 ### Examples
 
-Code examples are informative, not normative. Comments of the form `// error: ...` mark code that MUST be rejected with a compile-time error.
+Code examples are informative, not normative. Comments of the form `// error: ...` mark code that MUST be rejected with a compile-time error. `...` in an example stands for omitted code and is not Garlic syntax.
