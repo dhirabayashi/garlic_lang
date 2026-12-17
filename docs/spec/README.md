@@ -12,7 +12,7 @@ This is the normative specification of the Garlic programming language. The desi
 | 2 | Syntax (grammar) | [02-syntax.md](02-syntax.md) | Draft |
 | 3 | Types | [03-types.md](03-types.md) | Draft |
 | 4 | Conversions and arithmetic | [04-conversions.md](04-conversions.md) | Draft |
-| 5 | Expressions | 05-expressions.md | Not started |
+| 5 | Expressions | [05-expressions.md](05-expressions.md) | Draft |
 | 6 | Statements and control flow | 06-statements.md | Not started |
 | 7 | Declarations | 07-declarations.md | Not started |
 | 8 | Null safety and Java interoperability | 08-java-interop.md | Not started |
