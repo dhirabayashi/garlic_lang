@@ -407,13 +407,24 @@ Enum classes are compiled to subclasses of `java.lang.Enum` (chapter 8).
 
 ## 7.11 Annotations
 
-An annotation applies a Java annotation type to a declaration, a parameter, a type parameter, an enum entry, or a file ([2.3](02-syntax.md#23-annotations-and-modifiers)). **[Open]** Declaring annotation types in Garlic is not yet part of the language.
+An annotation applies a Java annotation type, or a built-in annotation of Garlic, to a declaration, a parameter, a type parameter, an enum entry, or a file ([2.3](02-syntax.md#23-annotations-and-modifiers)). **[Open]** Declaring annotation types in Garlic is not yet part of the language.
 
 1. The name of an annotation is resolved as a type name ([7.2.2](#722-resolving-names)).
-2. Its arguments MUST be constant expressions ([7.6.3](#763-constants)), class literals ([5.14.7](05-expressions.md#5147-class-literals)), enum entries, other annotations, or arrays of these. Another annotation is written without `@`, as in `@A(B(1))`, and an array as `arrayOf(...)`. Arguments can be named, by the names of the elements of the annotation type.
+2. Its arguments MUST be constant expressions ([7.6.3](#763-constants)), class literals ([5.14.7](05-expressions.md#5147-class-literals)), enum entries, other annotations, or arrays of these. Another annotation is written without `@`, as in `@A(B(1))`, and an array as `arrayOf(...)`. Arguments can be named, by the names of the elements of the annotation type. As in Kotlin, an element named `value` whose type is an array can instead be given as any number of positional arguments of the element type: `@SuppressWarnings("unused")` gives the array with one element.
 3. An annotation MUST NOT be applied more than once to the same declaration, unless its type is repeatable.
 
 The annotations that have a meaning in Garlic itself, such as `@BufferedOutput`, are specified in the chapters that use them. How annotations are stored in class files is specified in chapter 8.
+
+### 7.11.1 `@Suppress`
+
+`@Suppress(vararg names: String)` is a built-in annotation, as in Kotlin. It turns off the warnings with the given names in the annotated declaration, including its body, or, as `@file:Suppress`, in the whole file. It does not affect compile-time errors, and it is not stored in class files.
+
+The names of warnings are chosen by the implementation, which MUST document them. A name that the implementation does not know is ignored, and an implementation SHOULD warn about it.
+
+```kotlin
+@Suppress("unused")
+private fun helper() { ... }
+```
 
 ## 7.12 Differences from Kotlin (informative)
 
