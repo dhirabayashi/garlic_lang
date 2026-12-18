@@ -205,7 +205,7 @@ fun f(s: ArraySink<Int>) { ... }                               // error: rule 5
 
 ### 3.4.4 Creation
 
-`Array<T>(n)` creates an array of `n` elements, each initialized to the zero value of `T` ([3.9](#39-zero-values)). If `T` has no zero value, it is a compile-time error. `Array<T>(n) { i -> ... }` creates an array whose elements are computed by the function. `n` has type `Int`. If `n` is negative or greater than 2^31 - 1, the creation panics. If the JVM cannot allocate the array for another reason, its `OutOfMemoryError` is not changed into a different error.
+`Array<T>(n)` creates an array of `n` elements, each initialized to the zero value of `T` ([3.9](#39-zero-values)). If `T` has no zero value, it is a compile-time error. `Array<T>(n) { i -> ... }` creates an array whose elements are computed by the function. The function has the type `(Int) -> T`, and is called once for each index, from 0 upwards, as in Kotlin. `n` has type `Int`. If `n` is negative or greater than 2^31 - 1, the creation panics. If the JVM cannot allocate the array for another reason, its `OutOfMemoryError` is not changed into a different error.
 
 If `T` is or contains a type parameter that would be needed at run time to choose the JVM array type, that type parameter MUST be `reified`. For example, `Array<T>(n) { ... }` requires a reified `T`, and `Array<List<T>>(n) { ... }` does not.
 
