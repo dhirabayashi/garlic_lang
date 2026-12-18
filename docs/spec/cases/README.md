@@ -7,7 +7,7 @@ Each file in this directory collects example programs for one chapter of the spe
 Each case is a level-3 heading with a name, a line `Section:` that links to the rules it checks, and one code block.
 
 - A line with the comment `// error` or `// error: …` MUST be rejected with a compile-time error. A conforming implementation reports an error on that line, or, for an error that spans several lines, on one of them. If there is any such line, the program as a whole is rejected.
-- A code block without `// error` MUST be accepted. If it has a `main` function, `// prints: …` shows the output of the line, and `// panics` marks the line that panics. Warnings are permitted.
+- A code block without `// error` MUST be accepted. If it has a `main` function, `// prints: …` shows the output of the line: everything after `prints: ` up to the end of the line. If the line is executed several times or prints several lines, the lines of output are separated by ` | `. `// panics` marks the line that panics. Warnings are permitted.
 - Every other comment is explanation.
 - `<U+XXXX>` stands for the single character with that code point. It is used for characters that would be invisible or ambiguous in this document, such as U+FEFF and U+00A0.
 - `<TAB>` in a `// prints:` comment stands for U+0009.
@@ -19,3 +19,4 @@ The files are named after the chapters:
 | Chapter | Cases |
 | --- | --- |
 | 1 | [01-lexical-structure.md](01-lexical-structure.md) |
+| 2 | [02-syntax.md](02-syntax.md) |

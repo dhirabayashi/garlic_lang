@@ -469,7 +469,7 @@ fun main() {
     val xs = listOf(1, 0, 2)
     xs.forEach lit@{
         if it == 0 { return@lit }
-        println(it)        // prints: 1, then 2
+        println(it)        // prints: 1 | 2
     }
     for i in 0 ..< 1 {
         break @lit         // error: "@lit" begins an annotation
@@ -566,9 +566,9 @@ Section: [1.8.5](../01-lexical-structure.md#185-interaction-with-range-operators
 
 ```kotlin
 fun main() {
-    for i in 0..2 { println(i) }       // prints: 0, 1, 2
+    for i in 0..2 { println(i) }       // prints: 0 | 1 | 2
     val n = 2
-    for i in 0..<n { println(i) }      // prints: 0, 1
+    for i in 0..<n { println(i) }      // prints: 0 | 1
 }
 ```
 
