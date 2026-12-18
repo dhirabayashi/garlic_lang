@@ -186,7 +186,7 @@ For a call `e.f(...)` with a receiver expression `e` of type `S`, the levels are
 
 For a call `f(...)` without a receiver, the levels are:
 
-1. for each enclosing scope, from the innermost outward: the local functions `f` and the constructors of the local classes `f` of that scope; or, if the scope introduces a receiver, all the levels above with that receiver in place of `e`, and, for a class body, then the constructors of the classes `f` that are nested in the class
+1. for each enclosing scope, from the innermost outward: the local functions `f` and the constructors of the local classes `f` of that scope; or, if the scope introduces a receiver, all the levels above with that receiver in place of `e`, and, for a class body, then the constructors of the classes `f` that are nested in the class or in its supertypes
 2. the functions `f`, and the constructors of the class `f`, that are explicitly imported, then those of the same package, then those imported with `*`, and then those available without an import, each as a separate level
 
 In addition, at each level, if there is a variable or property `f` whose type is a function type or has an `operator fun invoke`, calling that value is a candidate. At the same level, functions take precedence over such values.
