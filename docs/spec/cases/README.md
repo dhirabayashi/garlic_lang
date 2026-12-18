@@ -20,3 +20,4 @@ The files are named after the chapters:
 | --- | --- |
 | 1 | [01-lexical-structure.md](01-lexical-structure.md) |
 | 2 | [02-syntax.md](02-syntax.md) |
+| 3 | [03-types.md](03-types.md) |
