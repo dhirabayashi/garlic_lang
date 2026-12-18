@@ -10,7 +10,7 @@ The following related topics are specified elsewhere: the form of literals ([1.8
 - The *floating-point types* are `Float` and `Double`.
 - The *numeric types* are the integer types and the floating-point types. `Char` and `Boolean` are not numeric types.
 - A value *fits* in a type if it is one of the values of that type.
-- The *expected type* of an expression is the type required by its context, such as the declared type of the variable that it initializes. Which contexts provide an expected type is specified in chapter 5.
+- The expected type of an expression is the type required by its context, such as the declared type of the variable that it initializes. It is defined in chapter 5, together with the contexts that provide one.
 
 The operators in this chapter require operands of non-null types, except where [4.6](#46-comparison-and-equality) says otherwise. They are not available for a value whose static type is only `Number`, `Comparable<T>`, or a type parameter, except that `Comparable<T>` provides comparison (chapter 5).
 

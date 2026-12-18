@@ -19,6 +19,8 @@ This is the normative specification of the Garlic programming language. The desi
 | 9 | Error handling | 09-error-handling.md | Not started |
 | 10 | Program execution | 10-program-execution.md | Not started |
 
+The terms that the chapters define are listed in [terms.md](terms.md).
+
 The standard library is specified separately, under `docs/spec/stdlib/` (not started).
 
 ## Conventions

@@ -319,7 +319,7 @@ Rules:
 
 1. Loops are statements, not expressions.
 2. The body of every loop is a `Block`. The braces cannot be omitted, even for a single statement.
-3. `Condition` is an expression parsed in *condition mode* ([2.7.1](#271-condition-mode)).
+3. `Condition` is an expression parsed in condition mode ([2.7.1](#271-condition-mode)).
 4. The `while` of a `do`-`while` statement MUST be on the same line as the `}` of its body ([1.5.3](01-lexical-structure.md#153-consequences-informative)).
 5. There is no C-style `for` loop with an initializer, condition, and update.
 

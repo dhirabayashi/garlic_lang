@@ -119,7 +119,15 @@ Rules:
 
 For a primitive type `P`, `P?` is represented by a reference to the boxed type, or `null`. `Int?` is represented as `java.lang.Long`.
 
-A type is *nullable* if `null` can be one of its values: `T?` for any `T`. A type parameter `T` whose bounds are all nullable is neither known to be nullable nor known to be non-null. Inside its scope, `null` cannot be assigned to a variable of type `T`, and members cannot be accessed through a value of type `T` without handling `null`.
+A type is *nullable* if `null` can be one of its values: `T?` for any `T`. A type is *non-null* if `null` is never one of its values. Every type that is not nullable is non-null, except a type parameter `T` whose bounds are all nullable: such a `T` is neither known to be nullable nor known to be non-null. A type parameter with a non-null bound, such as `T : Any`, is non-null, and so is an intersection type ([3.10](#310-intersection-types)) of which one part is non-null. Inside the scope of a type parameter that is neither, `null` cannot be assigned to a variable of type `T`, and members cannot be accessed through a value of type `T` without handling `null`.
+
+The *non-null part* of a type `S` is the type of its values other than `null`:
+
+- for `T?`, the non-null part of `T`
+- for a type parameter `T` that is not non-null, the intersection type `T & Any`
+- for a non-null type, `S` itself
+
+For example, the non-null part of `String?` is `String`, and that of `Nothing?` is `Nothing`. It is the type of `x` after `x != null` (chapter 5).
 
 ```kotlin
 val a: String = null      // error: null is not a String
@@ -402,7 +410,7 @@ Rules:
 
 ## 3.10 Intersection types
 
-An *intersection type*, written `A & B` in this specification, is the type of the values that belong to both `A` and `B`. Intersection types cannot be written in source code. They arise only from common supertypes ([3.13](#313-common-supertype)) and from smart casts (chapter 5).
+An *intersection type*, written `A & B` in this specification, is the type of the values that belong to both `A` and `B`. Intersection types cannot be written in source code. They arise only from common supertypes ([3.13](#313-common-supertype)), from smart casts (chapter 5), and as the non-null part `T & Any` of a type parameter ([3.3](#33-nullable-types)).
 
 A value of type `A & B` has the members of both `A` and `B`. If both have a function with the same name and the same parameter types, or a property with the same name, they are treated as one member, whose type is that of the one with the more specific return or property type. If neither type is a subtype of the other, using the member is a compile-time error. Functions with different parameter types are overloads.
 
@@ -482,7 +490,7 @@ println(x is Int32)     // false
 8. A type parameter is a subtype of each of its upper bounds.
 9. `A & B <: A` and `A & B <: B`. If `S <: A` and `S <: B`, then `S <: A & B`.
 
-A type parameter with the bound `Any` or another non-null bound is a non-null type for rule 3.
+A type parameter with the bound `Any` or another non-null bound is a non-null type ([3.3](#33-nullable-types)), so rule 3 applies to it.
 
 **Containment.** Combine the declared variance of the type parameter with the projection of `Bi`: `out` if either is `out`, `in` if either is `in`, and invariant if neither is. Then `Ai` is contained in `Bi` if:
 

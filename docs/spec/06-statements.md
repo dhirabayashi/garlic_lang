@@ -62,7 +62,7 @@ An implementation SHOULD warn about a local variable whose value is never used, 
 
 ### 6.2.2 Scope
 
-The *scope* of a local declaration is the part of the program in which its name can be used to denote it:
+The scope ([7.2.1](07-declarations.md#721-scopes)) of a local declaration, that is, the part of the program in which its name can be used to denote it, is as follows:
 
 | Declared in or as | Scope |
 | --- | --- |

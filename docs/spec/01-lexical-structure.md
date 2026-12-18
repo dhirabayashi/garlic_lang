@@ -133,7 +133,7 @@ ms.add(3); ms.add(3)
 While dividing the source text into tokens, the implementation keeps a stack of open brackets:
 
 - `(`, `[`, and `{` are pushed, and the matching `)`, `]`, and `}` are popped.
-- `${` in a string literal pushes a *template* entry, which is popped by the matching `}` ([1.8.8](#188-string-templates)).
+- `${` in a string literal pushes a template entry, which is popped by the matching `}` ([1.8.8](#188-string-templates)).
 
 When the implementation reaches a line terminator (or a block comment acting like one), it inserts a semicolon token immediately after the last token on that line if and only if all of the following hold:
 

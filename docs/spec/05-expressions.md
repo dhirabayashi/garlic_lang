@@ -93,7 +93,7 @@ If `e` is the name of a type `C`, `m` is one of the declarations that belong to 
 
 ### 5.4.2 `?.`
 
-The term *`Result` type* is defined in [3.7](03-types.md#37-result). It includes `Ok<T>` and `Err<E>`, so a smart cast from `Result<T, E>` to one of them does not change which of the following rules applies.
+The term `Result` type is defined in [3.7](03-types.md#37-result). It includes `Ok<T>` and `Err<E>`, so a smart cast from `Result<T, E>` to one of them does not change which of the following rules applies.
 
 The meaning of `e?.m` and `e?.m(...)` depends on the static type `S` of `e`, after smart casts:
 
@@ -115,7 +115,7 @@ val m = (r?)?.name                        // OK: String?
 
 ### 5.4.3 `!!`
 
-The operand of `e!!` can have any type `S`. If its value is `null`, the expression panics. Otherwise the result is the value, and its type is the non-null part of `S`: `T` if `S` is `T?`, `T & Any` if `S` is a type parameter `T` that is not a non-null type, and `S` itself if it is a non-null type.
+The operand of `e!!` can have any type `S`. If its value is `null`, the expression panics. Otherwise the result is the value, and its type is the non-null part of `S` ([3.3](03-types.md#33-nullable-types)): `String` for `String?`, and `T & Any` for a type parameter `T` that is not non-null.
 
 An implementation SHOULD warn about each use of `!!`, because `?:`, `?.`, or a smart cast is usually preferable. It SHOULD also warn if the type of the operand is already non-null, in which case `!!` has no effect.
 
@@ -191,7 +191,7 @@ For a call `f(...)` without a receiver, the levels are:
 
 In addition, at each level, if there is a variable or property `f` whose type is a function type or has an `operator fun invoke`, calling that value is a candidate. At the same level, functions take precedence over such values.
 
-The first level that contains at least one *applicable* candidate is used, and the later levels are ignored. Therefore an extension can never replace an applicable member. If no level contains an applicable candidate, it is a compile-time error.
+The first level that contains at least one applicable candidate ([5.5.3](#553-applicable-candidates)) is used, and the later levels are ignored. Therefore an extension can never replace an applicable member. If no level contains an applicable candidate, it is a compile-time error.
 
 For a call `C.f(...)`, where `C` is the name of a type, the candidates are the functions `f` that are accessed through the type name ([5.4.1](#541-)), such as static methods of a Java class, and the constructors of the class `f` nested in `C`, as in `ConfigError.NotFound(path)`. For a call `p.f(...)`, where `p` is the name of a package, they are the functions `f` and the constructors of the class `f` in that package, as in `java.util.ArrayList<String>()`.
 
@@ -437,7 +437,7 @@ fun size(x: Any?): Int {
 
 ### 5.10.2 Stable values
 
-Smart casts apply only to expressions whose value cannot change between the test and the use:
+Smart casts apply only to *stable* expressions, whose value cannot change between the test and the use:
 
 1. a parameter, a local `val`, and `this`
 2. a local `var`, if it is not assigned between the test and the use, and is not captured by a lambda, local function, or local class that assigns to it
