@@ -25,7 +25,7 @@ The value of a block that is a branch of an `if`, an entry of a `when`, or the b
 - If the last statement is an expression, the block has the value and the type of that expression.
 - Otherwise, including if the block is empty or ends with a declaration, an assignment, or a loop, the value is `Unit`, and so is the type.
 
-If the end of the block cannot be reached, because a statement in it has the type `Nothing`, the type of the block is `Nothing`.
+If the end of the block cannot be reached ([6.1.2](06-statements.md#612-reachability)), for example because a statement in it has the type `Nothing`, the type of the block is `Nothing`.
 
 ### 5.1.3 Expected types
 
@@ -50,7 +50,7 @@ In all other contexts, including the operands of other operators, such as `!`, a
 
 If there is an expected type `T`, the type of the expression MUST be a subtype of `T`, or the expression MUST be convertible to `T` by widening ([4.3](04-conversions.md#43-implicit-conversions)) or by SAM conversion ([5.14.4](#5144-sam-conversion)). Otherwise it is a compile-time error. An expression for which this holds is *assignable* to `T`.
 
-The expected type `Unit` of the last expression of a lambda body is an exception: the value of that expression is discarded, and its type does not matter ([5.14.2](#5142-the-body)).
+The expected type `Unit` of the last expression of a lambda body is an exception: the value of that expression is discarded, and it need not be assignable to `Unit` ([5.14.2](#5142-the-body)).
 
 ## 5.2 Names and receivers
 
@@ -93,7 +93,7 @@ If `e` is the name of a type `C`, `m` is one of the declarations that belong to 
 
 ### 5.4.2 `?.`
 
-In this chapter, a *`Result` type* is a non-null type other than `Nothing` that is a subtype of `Result<T, E>` for some `T` and `E`. This includes `Ok<T>` and `Err<E>`, so a smart cast from `Result<T, E>` to one of them does not change which of the following rules applies.
+The term *`Result` type* is defined in [3.7](03-types.md#37-result). It includes `Ok<T>` and `Err<E>`, so a smart cast from `Result<T, E>` to one of them does not change which of the following rules applies.
 
 The meaning of `e?.m` and `e?.m(...)` depends on the static type `S` of `e`, after smart casts:
 
@@ -335,7 +335,7 @@ The value of `++a` and `--a` is the new value. The value of `a++` and `a--` is t
 
 The parts of `a`, such as the array and the index in `xs[f()]++`, are evaluated only once. The old value is read, the new value is computed, and then it is stored. If computing the new value panics, nothing is stored.
 
-Applying `++` or `--` to a target that contains a safe call, such as `a?.b++`, is a compile-time error.
+Applying `++` or `--` to a target `a?.b`, where `?.` is a safe call ([5.4.2](#542-)), is a compile-time error. A safe call elsewhere in the target, as in `xs[a?.i ?: 0]++`, is not affected.
 
 ### 5.7.4 Ranges
 
@@ -614,7 +614,7 @@ The value of a lambda is the value of its body ([5.1.2](#512-the-value-of-a-bloc
 - the return type `R` of the expected type, if that is known. All the values MUST be assignable to `R`. If `R` is `Unit`, the value of the last expression is discarded
 - otherwise, the common supertype of the types of all the values
 
-Discarding a value of a `Result` type in this way is subject to the rules for unused values in chapter 6.
+An expression whose value is discarded in this way is an expression statement, and MUST be permitted as one ([6.3](06-statements.md#63-expression-statements)). In particular, its type MUST NOT be a `Result` type.
 
 The use of postfix `?` in a lambda is specified in chapter 9.
 
