@@ -76,7 +76,7 @@ In addition, the scope of a variable declared directly in the body of a `do`-`wh
 
 A variable cannot be used in its own initializer: in `val x = x + 1`, the second `x` denotes a variable of an outer scope, if there is one.
 
-Two variables with the same name MUST NOT be declared in the same block. The same applies to the entries of one destructuring declaration and to the parameters of one function or lambda. The name `_` does not declare anything, and can occur any number of times.
+Two variables with the same name MUST NOT be declared in the same block. The same applies to the entries of one destructuring declaration and to the parameters of one function or lambda. The token `_` ([1.7](01-lexical-structure.md#17-operators-and-punctuation)) does not declare anything, and can occur any number of times. The quoted identifier `` `_` `` is an ordinary name ([1.4](01-lexical-structure.md#14-identifiers)), and declares a variable.
 
 A declaration in an inner scope can have the name of a declaration in an outer one, including that of a parameter. It then *hides* the outer one. An implementation SHOULD warn if a local variable hides another local variable or a parameter.
 
