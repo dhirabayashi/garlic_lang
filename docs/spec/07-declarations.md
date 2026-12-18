@@ -399,6 +399,7 @@ Every enum class `C` has the following members:
 | Member | Meaning |
 | --- | --- |
 | `name: String` | the name of the entry, as written |
+| `toString()` | `name`, unless it is overridden |
 | `ordinal: Int` | the position of the entry, starting at 0, as an `Int` |
 | `C.entries: List<C>` | all the entries, in the order in which they are written |
 | `C.valueOf(name: String): C?` | the entry with the name, or `null` if there is none. Kotlin's `valueOf` throws an exception instead |

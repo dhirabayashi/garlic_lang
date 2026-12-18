@@ -168,7 +168,7 @@ val Int.isEven: Boolean
     get() = this % 2 == 0
 var count = 0
     private set
-val (q, r) = divmod(a, b)
+val (q, r) = divmod(a, b)     // only in a block (rule 2)
 ```
 
 ### 2.4.4 Classes and interfaces
@@ -388,7 +388,7 @@ a + b * c          // a + (b * c)
 x ?: y + 1         // x ?: (y + 1)
 i in 0 ..< n       // i in (0 ..< n)
 -x as Int          // (-x) as Int
-!r.isOk && done    // (!(r.isOk)) && done
+!xs.isEmpty() && done    // (!(xs.isEmpty())) && done
 ```
 
 ### 2.6.5 The `else` clause
@@ -526,7 +526,7 @@ when val r = loadConfig("app.conf") {
     is Err -> report(r.error)
 }
 
-when {
+val sign = when {
     x < 0 -> -1
     else -> 1
 }

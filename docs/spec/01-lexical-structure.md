@@ -222,7 +222,7 @@ public      reified     sealed      set         test        vararg
 where
 ```
 
-**[Provisional]** This list follows Kotlin and will be finalized together with chapters 2 and 7. A soft keyword in this list does not by itself mean that the corresponding feature is part of the language.
+**[Provisional]** This list contains the soft keywords used by chapters 2 and 7, and `companion`, which is reserved for companion objects ([Open], [2.9](02-syntax.md#29-constructs-not-in-the-grammar-informative)). Soft keywords for other features that are not yet part of the language, such as Kotlin's `by` and `field`, will be added when the features are decided. A soft keyword in this list does not by itself mean that the corresponding feature is part of the language.
 
 **[Open]** `go`, `defer`, and `select` are candidates for soft keywords, pending the decisions on concurrency and `defer` (see `docs/PLAN.md`).
 
