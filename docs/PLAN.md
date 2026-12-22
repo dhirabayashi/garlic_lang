@@ -1169,6 +1169,7 @@ JVM の仕様上の上限(超えるとクラスファイルとして不正)と�
 - [x] レシーバ付きの関数型の値 `f: A.(P) -> R` は、`a.f(p)` とも `f(a, p)` とも呼べる(Kotlin と同じ)。2026-12-18 決定(詳細は仕様書第 5 章)
 - [x] `enum` の `toString()` は、上書きしない限り項目の名前を返す(Kotlin と同じ)。2026-12-18 決定(詳細は仕様書第 7 章)
 - [x] `Array<T>(n) { i -> ... }` の関数は `(Int) -> T` 型で、添字 0 から順に 1 回ずつ呼ばれる(Kotlin と同じ)。2026-12-18 決定(詳細は仕様書第 3 章)
+- [x] 固定幅の数値型と `Char` は、Kotlin と同じく `MIN_VALUE`・`MAX_VALUE`・`SIZE_BITS`・`SIZE_BYTES` を持ち、`Float`・`Double` はさらに `POSITIVE_INFINITY`・`NEGATIVE_INFINITY`・`NaN` を持つ。`SIZE_BITS` と `SIZE_BYTES` の型は `Int`。2026-12-22 決定(詳細は仕様書第 3 章)
 - [ ] トップレベルに直接書く形式を持つか
 - [ ] Java から見た Garlic の型(特化したコレクションに `java.util` のインターフェースを実装させるか等)
 - [ ] `go` とチャネルを入れるか。`select` を構文にするか関数にするか

@@ -49,6 +49,12 @@ Rules:
 1. `Int` is the default integer type, and is 64 bits wide. There are no unsigned integer types.
 2. No numeric type is a subtype of another. That an `Int32` can be used where an `Int` is required is a conversion (chapter 4), not subtyping. Therefore `List<Int32>` is not a subtype of `List<Int>`.
 3. `BigInt` is the same type as `java.math.BigInteger`. No wrapper object is created.
+4. The compiler provides the following names for the fixed-width types and `Char` ([5.4.1](05-expressions.md#541-)), as in Kotlin. They are constants ([7.6.3](07-declarations.md#763-constants)):
+   - `Byte`, `Short`, `Int32`, `Int`, and `Char`: `MIN_VALUE` and `MAX_VALUE`, the smallest and the largest value of the type, for example `Int32.MIN_VALUE` and `Char.MAX_VALUE`
+   - `Float` and `Double`: `MIN_VALUE`, the smallest positive value; `MAX_VALUE`, the largest finite value; `POSITIVE_INFINITY`; `NEGATIVE_INFINITY`; and `NaN`
+   - each of these types: `SIZE_BITS` and `SIZE_BYTES`, the width of its JVM type in bits and in bytes, as an `Int`
+
+   `BigInt` has no such names. Its static members are those of `java.math.BigInteger`.
 
 **[Provisional]** The set of basic types other than `Int`, `Int32`, `BigInt`, and `String`, that is, `Byte`, `Short`, `Float`, `Double`, `Boolean`, and `Char`, and their properties in this chapter, are expected to be reviewed. That a `Char` is one UTF-16 code unit is decided.
 
