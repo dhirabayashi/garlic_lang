@@ -294,6 +294,15 @@ fun main() {
         val x = 1
         println(x)                     // prints: 1
     }
+}
+```
+
+### braces-at-the-beginning-of-a-statement
+
+Section: [2.6.1](../02-syntax.md#261-blocks-and-statements), rule 2.
+
+```kotlin
+fun main() {
     {
         val y = 2                      // error: a lambda whose value is not used
     }
@@ -355,7 +364,7 @@ fun main() {
 
 ### precedence
 
-Section: [2.6.4](../02-syntax.md#264-expressions-and-precedence).
+Section: [2.6.4](../02-syntax.md#264-expressions-and-precedence). `6 and 1 == 0` is `(6 and 1) == 0`, and `1 shl 1 + 1` is `1 shl (1 + 1)`.
 
 ```kotlin
 fun main() {
@@ -366,10 +375,20 @@ fun main() {
     val x: Int? = null
     println(x ?: b + 1)                // prints: 3
     println(2 in 0 ..< c)              // prints: true
-    println(-a.toString())             // error: "-" applies to the String
-    println(6 and 1 == 0)              // (6 and 1) == 0, prints: true
-    println(1 shl 1 + 1)               // 1 shl (1 + 1), prints: 4
+    println(6 and 1 == 0)              // prints: true
+    println(1 shl 1 + 1)               // prints: 4
     println(-2.toDouble())             // prints: -2.0
+}
+```
+
+### prefix-minus-and-a-member-call
+
+Section: [2.6.4](../02-syntax.md#264-expressions-and-precedence).
+
+```kotlin
+fun main() {
+    val a = 1
+    println(-a.toString())             // error: "-" applies to the String
 }
 ```
 
@@ -394,6 +413,17 @@ fun parse(s: String): Result<Int, String> = if s == "1" { Ok(1) } else { Err(s) 
 fun main() {
     val n = parse("x") else { 0 }
     println(n)                         // prints: 0
+}
+```
+
+### two-else-clauses
+
+Section: [2.6.5](../02-syntax.md#265-the-else-clause).
+
+```kotlin
+fun parse(s: String): Result<Int, String> = if s == "1" { Ok(1) } else { Err(s) }
+
+fun main() {
     val m = parse("x") else { 0 } else { 1 }     // error: at most one else clause
 }
 ```
@@ -425,6 +455,17 @@ fun main() {
     twice { println("x") }             // prints: x | x
     twice() { println("y") }           // prints: y | y
     pair({ println("a") }) { println("b") }    // prints: a | b
+}
+```
+
+### two-trailing-lambdas
+
+Section: [2.6.6](../02-syntax.md#266-postfix-expressions), rule 3.
+
+```kotlin
+fun pair(a: () -> Unit, b: () -> Unit) { a(); b() }
+
+fun main() {
     pair { println("a") } { println("b") }     // error: two trailing lambdas
 }
 ```
@@ -463,6 +504,16 @@ Section: [2.6.7](../02-syntax.md#267-primary-expressions).
 fun main() {
     val c = true
     println((if c { "ab" } else { "c" }).length)     // prints: 2
+}
+```
+
+### suffix-after-an-unparenthesized-if
+
+Section: [2.6.7](../02-syntax.md#267-primary-expressions).
+
+```kotlin
+fun main() {
+    val c = true
     val n = if c { "ab" } else { "c" }.length         // error: parentheses are needed
 }
 ```
@@ -552,6 +603,15 @@ fun main() {
         is Err -> "failed: ${r.error}"
     }
     println(text)                      // prints: positive
+}
+```
+
+### guard-without-a-subject
+
+Section: [2.6.9](../02-syntax.md#269-when-expressions), rule 4.
+
+```kotlin
+fun main() {
     val n = 1
     when {
         n > 0 if n < 5 -> println("a") // error: no guard in a when without a subject
@@ -648,6 +708,16 @@ fun main() {
         1 -> println("one")                          // prints: one
         else -> { }
     }
+}
+```
+
+### unparenthesized-trailing-lambda-in-condition
+
+Section: [2.7.1](../02-syntax.md#271-condition-mode).
+
+```kotlin
+fun main() {
+    val xs = listOf(1, -1)
     if xs.any { it > 0 } { println("c") }            // error: "{ it > 0 }" is parsed as the body
 }
 ```
@@ -679,6 +749,21 @@ fun main() {
     println(g((a < b), (c > d)))       // prints: false
     println(listOf<Int>(1))            // prints: [1]
     println(a < b)                     // prints: true
+}
+```
+
+### comparisons-parsed-as-type-arguments
+
+Section: [2.7.2](../02-syntax.md#272-type-arguments-in-expressions).
+
+```kotlin
+fun g(a: Boolean, b: Boolean): Boolean = a && b
+
+fun f() {
+    val a = 1
+    val b = 2
+    val c = 3
+    val d = 4
     println(g(a < b, c > (d)))         // error: parsed as g(a<b, c>(d)), a call of a with type arguments
 }
 ```

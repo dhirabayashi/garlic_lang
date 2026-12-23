@@ -144,10 +144,19 @@ Section: [1.4](../01-lexical-structure.md#14-identifiers), rule 2.
 
 ```kotlin
 fun main() {
-    val _ = 1          // error: "_" is not an identifier, and a variable needs a name
-    val __ = 2         // error
     val `_` = 3        // OK: a quoted identifier
     println(`_`)       // prints: 3
+}
+```
+
+### underscore-only-is-not-an-identifier
+
+Section: [1.4](../01-lexical-structure.md#14-identifiers), rule 2.
+
+```kotlin
+fun main() {
+    val _ = 1          // error: "_" is not an identifier, and a variable needs a name
+    val __ = 2         // error
 }
 ```
 
@@ -413,6 +422,17 @@ fun main() {
     val a = 6
     val b = 3
     println(a and b)       // prints: 2
+}
+```
+
+### no-c-style-bitwise-operators
+
+Section: [1.7](../01-lexical-structure.md#17-operators-and-punctuation), note 1, and [1.7.1](../01-lexical-structure.md#171-bitwise-operators).
+
+```kotlin
+fun main() {
+    val a = 6
+    val b = 3
     println(a & b)         // error: "&" is not a token
     println(a | b)         // error: "|" is not a token
     println(a << 1)        // error: use "shl"
@@ -471,6 +491,15 @@ fun main() {
         if it == 0 { return@lit }
         println(it)        // prints: 1 | 2
     }
+}
+```
+
+### whitespace-before-a-label-reference
+
+Section: [1.7.3](../01-lexical-structure.md#173-labels-and-annotations).
+
+```kotlin
+fun main() {
     for i in 0 ..< 1 {
         break @lit         // error: "@lit" begins an annotation
     }
@@ -600,6 +629,15 @@ fun main() {
     println("""a\tb""")             // prints: a\tb
     println("""abc"""""")           // prints: abc"""
     println("\u{1F600}".length)     // prints: 2
+}
+```
+
+### line-terminator-in-an-escaped-string
+
+Section: [1.8.7](../01-lexical-structure.md#187-string-literals).
+
+```kotlin
+fun main() {
     val s = "line
     break"                          // error: an escaped string cannot contain a line terminator
 }
@@ -617,6 +655,15 @@ fun main() {
     println("cost: $5")             // prints: cost: $5
     println("\$name")               // prints: $name
     println("""${"$"}name""")       // prints: $name
+}
+```
+
+### invalid-templates
+
+Section: [1.8.8](../01-lexical-structure.md#188-string-templates).
+
+```kotlin
+fun main() {
     println("$if")                  // error: a hard keyword
     println("${}")                  // error: no expression
 }
