@@ -2,7 +2,7 @@
 
 These cases check the rules of [chapter 5](../05-expressions.md). Each case is also checked against the other chapters, so that a case that is accepted is a valid program. See [README.md](README.md) for the format.
 
-The cases cover 5.1 to 5.4. The cases for the remaining sections are yet to be written. No case depends on the rules that chapters 8 and 9 are to specify, such as postfix `?` and the types of Java members other than those of `java.lang`.
+The cases cover 5.1 to 5.4. The cases for the remaining sections are yet to be written. No case depends on the rules that chapters 8 and 9 are to specify, such as postfix `?` and the types of Java members.
 
 ## 5.1 Evaluation
 
@@ -389,6 +389,20 @@ fun main() {
 }
 ```
 
+### constructor-parameter-in-superclass-arguments
+
+Section: [5.2.1](../05-expressions.md#521-simple-names), and [7.7.3](../07-declarations.md#773-initialization). In the arguments of the superclass, `n` is the parameter, because the property is not yet initialized.
+
+```kotlin
+open class Base(val s: String)
+
+class D(val n: Int) : Base("n=$n")
+
+fun main() {
+    println(D(3).s)                    // prints: n=3
+}
+```
+
 ### constructor-parameter-only-in-initializers
 
 Section: [5.2.1](../05-expressions.md#521-simple-names), and rule 1 of [7.7.2](../07-declarations.md#772-constructors).
@@ -627,7 +641,6 @@ fun main() {
     println(Outer.Inner(1).n)          // prints: 1
     val d: Dir = Dir.UP
     println(d)                         // prints: UP
-    println(Math.PI > 3.14)            // prints: true
     println(Int32.MAX_VALUE)           // prints: 2147483647
 }
 ```

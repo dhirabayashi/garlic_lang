@@ -66,7 +66,7 @@ An identifier used as an expression denotes a variable, a parameter, or a proper
 
 If the name cannot be found, or if the level that is used contains several declarations that could be meant, it is a compile-time error. A local variable can be used only after its declaration.
 
-In the arguments of the superclass, the property initializers, and the `init` blocks of a class, the parameters of the primary constructor ([7.7.2](07-declarations.md#772-constructors)) form a scope inside that of the members of the class, as in Kotlin. A parameter without `val` or `var` therefore hides a member with the same name: in `class A(x: Int) { val x: Int = x * 2 }`, the `x` in the initializer is the parameter. A parameter declared with `val` or `var` denotes the property that it declares.
+In the arguments of the superclass, the property initializers, and the `init` blocks of a class, the parameters of the primary constructor ([7.7.2](07-declarations.md#772-constructors)) form a scope inside that of the members of the class, as in Kotlin. A parameter without `val` or `var` therefore hides a member with the same name: in `class A(x: Int) { val x: Int = x * 2 }`, the `x` in the initializer is the parameter. A parameter declared with `val` or `var` denotes the property that it declares, except in the arguments of the superclass, where it denotes the parameter, because the property is not yet initialized there ([7.7.3](07-declarations.md#773-initialization)).
 
 ### 5.2.2 `this` and `super`
 
