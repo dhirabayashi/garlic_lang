@@ -2929,13 +2929,13 @@ fun main() {
 
 ### if-without-else-and-an-expected-value
 
-Section: [5.11](../05-expressions.md#511-if-expressions). The expected type `Int` gives the lambda the return type `Int`, so the `if` is used as an expression.
+Section: [5.11](../05-expressions.md#511-if-expressions), and [5.6](../05-expressions.md#56-type-argument-inference). When the body is checked, `R` is not yet determined, so the `if` is used as a statement, and the value of the body is `Unit`. `Unit` is not assignable to `Int`.
 
 ```kotlin
 fun <R> call(f: () -> R): R = f()
 
 fun f(c: Boolean) {
-    val y: Int = call { if c { 1 } }          // error: no else branch
+    val y: Int = call { if c { 1 } }          // error: the value of the body is Unit
 }
 ```
 
@@ -3436,7 +3436,7 @@ fun main() {
 
 ### break-and-continue-in-a-lambda
 
-Section: [5.13](../05-expressions.md#513-jump-expressions), and [6.5.3](../06-statements.md#653-break-and-continue). The `continue` leaves a lambda that is passed to an `inline` function.
+Section: [5.13](../05-expressions.md#513-jump-expressions), and [6.5.3](../06-statements.md#653-break-and-continue). The `continue` and the `break` leave a lambda that is passed to an `inline` function.
 
 ```kotlin
 inline fun each(xs: List<Int>, f: (Int) -> Unit) {
@@ -3444,9 +3444,10 @@ inline fun each(xs: List<Int>, f: (Int) -> Unit) {
 }
 
 fun main() {
-    for i in 0 ..< 3 {
+    for i in 0 ..< 4 {
         each(listOf(i)) {
             if it == 1 { continue }
+            if it == 3 { break }
             println(it)                // prints: 0 | 2
         }
     }
@@ -3881,7 +3882,7 @@ fun f() {
 
 ### references-are-not-adapted
 
-Section: [5.14.6](../05-expressions.md#5146-callable-references). Kotlin accepts the errors.
+Section: [5.14.6](../05-expressions.md#5146-callable-references). Kotlin accepts the first two errors.
 
 ```kotlin
 fun greet(name: String, mark: String = "!"): String = name + mark
