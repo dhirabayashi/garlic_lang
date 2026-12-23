@@ -66,9 +66,11 @@ An identifier used as an expression denotes a variable, a parameter, or a proper
 
 If the name cannot be found, or if the level that is used contains several declarations that could be meant, it is a compile-time error. A local variable can be used only after its declaration.
 
+In the arguments of the superclass, the property initializers, and the `init` blocks of a class, the parameters of the primary constructor ([7.7.2](07-declarations.md#772-constructors)) form a scope inside that of the members of the class, as in Kotlin. A parameter without `val` or `var` therefore hides a member with the same name: in `class A(x: Int) { val x: Int = x * 2 }`, the `x` in the initializer is the parameter. A parameter declared with `val` or `var` denotes the property that it declares.
+
 ### 5.2.2 `this` and `super`
 
-`this` denotes the innermost receiver. `this@L` denotes the receiver introduced by the class `L`, the extension function `L`, or the lambda with the label `L`. The type of `this` in a class `C` with type parameters is `C<T1, …, Tn>`.
+`this` denotes the innermost receiver. `this@L` denotes the receiver introduced by the class `L`, the extension function `L`, or the lambda with the label `L`. As for `return@L` ([5.13](#513-jump-expressions)), a lambda that is an argument of a call of `f`, and has no label of its own, has the label `f`, as in Kotlin. The type of `this` in a class `C` with type parameters is `C<T1, …, Tn>`.
 
 `super` can be used only as the receiver of a member access. `super.m` denotes the implementation of `m` in the direct supertypes of the enclosing class. If more than one direct supertype has an implementation of `m`, `super<S>.m` MUST be used, where `S` is a direct supertype. Accessing an abstract member through `super` is a compile-time error. `super@L` refers to the supertypes of the enclosing class `L`.
 
