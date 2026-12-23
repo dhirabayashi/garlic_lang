@@ -2,7 +2,7 @@
 
 These cases check the rules of [chapter 5](../05-expressions.md). Each case is also checked against the other chapters, so that a case that is accepted is a valid program. See [README.md](README.md) for the format.
 
-The cases cover 5.1 to 5.9. The cases for the remaining sections are yet to be written. No case depends on the rules that chapters 8 and 9 are to specify, such as postfix `?` and the types of Java members.
+No case depends on the rules that chapters 8 and 9 are to specify, such as postfix `?` and the types of Java members, except that the cases for SAM conversion take the method of `java.lang.Runnable` to correspond to `() -> Unit`.
 
 ## 5.1 Evaluation
 
@@ -1130,11 +1130,17 @@ Section: [5.5.1](../05-expressions.md#551-arguments-and-parameters), and rule 2 
 ```kotlin
 fun area(w: Int, h: Int = w): Int = w * h
 
-fun bad(a: Int = b, b: Int = 1): Int = a      // error: b is a later parameter
-
 fun main() {
     println(area(3))                   // prints: 9
 }
+```
+
+### default-value-uses-a-later-parameter
+
+Section: [5.5.1](../05-expressions.md#551-arguments-and-parameters), and rule 2 of [7.5.1](../07-declarations.md#751-parameters-and-bodies).
+
+```kotlin
+fun bad(a: Int = b, b: Int = 1): Int = a      // error: b is a later parameter
 ```
 
 ### generic-vararg-needs-inline-for-primitives
@@ -2150,5 +2156,1773 @@ fun f(x: Any, a: A) {
     val xs = x as? List<String>        // error: the test would be unchecked
     val ys = x as? List<*>             // OK
     val b = a as? B                    // error: disjoint
+}
+```
+
+## 5.10 Smart casts
+
+### smart-cast-after-a-return
+
+Section: [5.10.1](../05-expressions.md#5101-principle), and [5.10.5](../05-expressions.md#5105-flow-of-control).
+
+```kotlin
+fun len(s: String?): Int {
+    if s == null { return 0 }
+    return s.length
+}
+
+fun main() {
+    println(len(null))                 // prints: 0
+    println(len("abc"))                // prints: 3
+}
+```
+
+### smart-cast-to-an-intersection
+
+Section: [5.10.1](../05-expressions.md#5101-principle). In the branch, `x` is a `Named & Aged`.
+
+```kotlin
+interface Named { val name: String }
+interface Aged { val age: Int }
+
+class P : Named, Aged {
+    override val name = "p"
+    override val age = 3
+}
+
+fun describe(x: Named): String {
+    if x is Aged { return "${x.name} ${x.age}" }
+    return x.name
+}
+
+fun main() {
+    println(describe(P()))             // prints: p 3
+}
+```
+
+### right-operands-of-and-and-or
+
+Section: [5.10.3](../05-expressions.md#5103-facts-from-conditions). The right operand of `&&` has the facts of the left operand when true, and that of `||` the facts when false.
+
+```kotlin
+fun kind(x: Any?): Int {
+    if x is String && x.length > 1 { return 1 }
+    if x !is String || x.length == 0 { return 2 }
+    return 3
+}
+
+fun main() {
+    println(kind("ab"))                // prints: 1
+    println(kind(5))                   // prints: 2
+    println(kind("a"))                 // prints: 3
+}
+```
+
+### facts-when-a-condition-is-false
+
+Section: [5.10.3](../05-expressions.md#5103-facts-from-conditions). If `a == null || b == null` is false, both are false. `!c` swaps the facts of `c`.
+
+```kotlin
+fun total(a: String?, b: String?): Int {
+    if a == null || b == null { return 0 }
+    return a.length + b.length
+}
+
+fun both(a: String?, b: String?): Int {
+    if !(a != null && b != null) { return 0 }
+    return a.length + b.length
+}
+
+fun main() {
+    println(total("ab", "c"))          // prints: 3
+    println(both(null, "c"))           // prints: 0
+    println(both("ab", "cd"))          // prints: 4
+}
+```
+
+### and-when-false-gives-no-fact
+
+Section: [5.10.3](../05-expressions.md#5103-facts-from-conditions). `a != null && b` is also false when `a` is not `null` and `b` is false.
+
+```kotlin
+fun f(a: String?, b: Boolean) {
+    if a != null && b { return }
+    println(a.length)                  // error: a may be null
+}
+```
+
+### or-gives-the-common-supertype
+
+Section: [5.10.3](../05-expressions.md#5103-facts-from-conditions). In the branch, `x` is a `Named`, the common supertype of `A` and `B`.
+
+```kotlin
+interface Named { val name: String }
+class A : Named { override val name = "a" }
+class B : Named { override val name = "b" }
+class C
+
+fun name(x: Any): String {
+    if x is A || x is B { return x.name }
+    return "?"
+}
+
+fun main() {
+    println(name(B()))                 // prints: b
+    println(name(C()))                 // prints: ?
+}
+```
+
+### no-facts-through-a-boolean-variable
+
+Section: [5.10.5](../05-expressions.md#5105-flow-of-control). Kotlin 2 accepts this.
+
+```kotlin
+fun f(x: String?) {
+    val ok = x != null
+    if ok { println(x.length) }        // error: x may be null
+}
+```
+
+### local-var-until-it-is-assigned
+
+Section: [5.10.2](../05-expressions.md#5102-stable-values), rule 2, and rule 2 of [5.10.4](../05-expressions.md#5104-facts-from-other-constructs).
+
+```kotlin
+fun f(s: String?): Int {
+    var t = s
+    if t != null {
+        val n = t.length               // OK
+        t = null
+        return n + t.length            // error: t may be null
+    }
+    return 0
+}
+```
+
+### var-captured-by-a-lambda-that-assigns-to-it
+
+Section: [5.10.2](../05-expressions.md#5102-stable-values), rule 2.
+
+```kotlin
+fun f(s: String?) {
+    var t = s
+    val reset = { t = null }
+    if t != null {
+        reset()
+        println(t.length)              // error: a lambda assigns to t
+    }
+}
+```
+
+### var-captured-by-a-lambda-that-reads-it
+
+Section: [5.10.2](../05-expressions.md#5102-stable-values), rule 2. A lambda that only reads `t` does not make it unstable.
+
+```kotlin
+fun f(s: String?): Int {
+    var t = s
+    val read = { t }
+    if t != null { return t.length }
+    return 0
+}
+
+fun main() {
+    println(f("abc"))                  // prints: 3
+}
+```
+
+### facts-inside-a-lambda
+
+Section: [5.10.2](../05-expressions.md#5102-stable-values). In a lambda that captures a local `var`, facts from outside it hold only if the variable is never assigned after the lambda.
+
+```kotlin
+fun <R> call(f: () -> R): R = f()
+
+fun f(s: String?) {
+    var t = s
+    if t != null {
+        val n = call { t.length }      // error: t is assigned after the lambda
+        println(n)
+    }
+    t = "a"
+}
+```
+
+### facts-inside-a-lambda-without-later-assignments
+
+Section: [5.10.2](../05-expressions.md#5102-stable-values).
+
+```kotlin
+fun <R> call(f: () -> R): R = f()
+
+fun main() {
+    var t: String? = null
+    t = "abc"
+    if t != null {
+        println(call { t.length })     // prints: 3
+    }
+}
+```
+
+### stability-of-member-properties
+
+Section: [5.10.2](../05-expressions.md#5102-stable-values), rule 3.
+
+```kotlin
+open class Box(val a: String?, var b: String?) {
+    open val c: String? = null
+    val d: String? get() = a
+}
+
+fun f(x: Box) {
+    if x.a != null { println(x.a.length) }     // OK
+    if x.b != null { println(x.b.length) }     // error: b is a var
+    if x.c != null { println(x.c.length) }     // error: c is open
+    if x.d != null { println(x.d.length) }     // error: d has a getter
+}
+```
+
+### property-of-this
+
+Section: [5.10.2](../05-expressions.md#5102-stable-values), rule 3. `next` alone means `this.next`.
+
+```kotlin
+class Node(val value: Int, val next: Node?) {
+    fun secondValue(): Int {
+        if next == null { return value }
+        return next.value
+    }
+}
+
+fun main() {
+    println(Node(1, Node(2, null)).secondValue())      // prints: 2
+    println(Node(1, null).secondValue())               // prints: 1
+}
+```
+
+### property-of-an-unstable-receiver
+
+Section: [5.10.2](../05-expressions.md#5102-stable-values), rule 3. `o.inner.s` is not stable, because `o.inner` is not.
+
+```kotlin
+class Inner(val s: String?)
+class Outer(var inner: Inner)
+
+fun f(o: Outer) {
+    if o.inner.s != null {
+        println(o.inner.s.length)      // error: o.inner is a var
+    }
+}
+```
+
+### top-level-properties
+
+Section: [5.10.2](../05-expressions.md#5102-stable-values), rule 4.
+
+```kotlin
+val greeting: String? = "hi"
+var farewell: String? = "bye"
+
+fun f() {
+    if greeting != null { println(greeting.length) }   // OK
+    if farewell != null { println(farewell.length) }   // error: farewell is a var
+}
+```
+
+### results-of-calls-are-not-stable
+
+Section: [5.10.2](../05-expressions.md#5102-stable-values).
+
+```kotlin
+fun find(): String? = "a"
+
+fun f() {
+    if find() != null {
+        println(find().length)         // error: each call gives a new value
+    }
+}
+```
+
+### copy-into-a-local-val
+
+Section: [5.10.2](../05-expressions.md#5102-stable-values).
+
+```kotlin
+fun find(): String? = "abc"
+
+fun main() {
+    if val s = find(); s != null {
+        println(s.length)              // prints: 3
+    }
+}
+```
+
+### safe-call-shows-that-the-receiver-is-not-null
+
+Section: [5.10.3](../05-expressions.md#5103-facts-from-conditions).
+
+```kotlin
+class User(val name: String)
+
+fun f(u: User?): String {
+    if u?.name != null { return u.name }
+    return "-"
+}
+
+class A(val b: B?)
+class B(val c: String?, val n: Int)
+
+fun g(a: A?): Int {
+    if a?.b?.c != null { return a.b.n }        // a and a.b are not null
+    return 0
+}
+
+fun main() {
+    println(f(User("u")))              // prints: u
+    println(f(null))                   // prints: -
+    println(g(A(B("c", 5))))           // prints: 5
+    println(g(A(B(null, 5))))          // prints: 0
+}
+```
+
+### sealed-type-with-one-subtype-left
+
+Section: [5.10.3](../05-expressions.md#5103-facts-from-conditions).
+
+```kotlin
+sealed interface Shape
+class Circle(val r: Int) : Shape
+class Square(val side: Int) : Shape
+
+fun area(s: Shape): Int {
+    if s is Circle { return 3 * s.r * s.r }
+    return s.side * s.side             // s is a Square
+}
+
+fun main() {
+    println(area(Circle(2)))           // prints: 12
+    println(area(Square(3)))           // prints: 9
+}
+```
+
+### sealed-type-with-two-subtypes-left
+
+Section: [5.10.3](../05-expressions.md#5103-facts-from-conditions).
+
+```kotlin
+sealed interface Shape
+class Circle(val r: Int) : Shape
+class Square(val side: Int) : Shape
+class Rect(val w: Int, val h: Int) : Shape
+
+fun f(s: Shape): Int {
+    if s is Circle { return 0 }
+    return s.side                      // error: s may be a Square or a Rect
+}
+```
+
+### nullable-sealed-type
+
+Section: [5.10.3](../05-expressions.md#5103-facts-from-conditions). `null` remains until it is excluded as well.
+
+```kotlin
+sealed interface Shape
+class Circle(val r: Int) : Shape
+class Square(val side: Int) : Shape
+
+fun f(s: Shape?): Int {
+    if s is Circle { return 0 }
+    if s == null { return -1 }
+    return s.side                      // s is a Square
+}
+
+fun main() {
+    println(f(Square(4)))              // prints: 4
+    println(f(null))                   // prints: -1
+}
+```
+
+### nullable-sealed-type-with-null-left
+
+Section: [5.10.3](../05-expressions.md#5103-facts-from-conditions).
+
+```kotlin
+sealed interface Shape
+class Circle(val r: Int) : Shape
+class Square(val side: Int) : Shape
+
+fun f(s: Shape?): Int {
+    if s is Circle { return 0 }
+    return s.side                      // error: s is a Square?
+}
+```
+
+### after-not-null-assertion-and-cast
+
+Section: [5.10.4](../05-expressions.md#5104-facts-from-other-constructs), rule 1.
+
+```kotlin
+fun f(s: String?): Int {
+    val n = s!!.length
+    return n + s.length                // s is not null
+}
+
+fun g(x: Any): Int {
+    println((x as String).length)      // prints: 3
+    return x.length                    // x is a String
+}
+
+fun main() {
+    println(f("ab"))                   // prints: 4
+    println(g("abc"))                  // prints: 3
+}
+```
+
+### initialization-with-a-non-null-value
+
+Section: [5.10.4](../05-expressions.md#5104-facts-from-other-constructs), rule 2.
+
+```kotlin
+fun main() {
+    var s: String? = "abc"
+    println(s.length)                  // prints: 3
+    s = "de"
+    println(s.length)                  // prints: 2
+}
+```
+
+### only-not-null-is-known-after-an-assignment
+
+Section: [5.10.4](../05-expressions.md#5104-facts-from-other-constructs), rule 2. Kotlin accepts the second error.
+
+```kotlin
+fun f() {
+    val x: Any = 1
+    val y = x + 1                      // error: x is an Any
+    var z: Any = 0
+    z = "a"
+    val n = z.length                   // error: z is an Any
+}
+```
+
+### condition-of-a-while-loop
+
+Section: [5.10.4](../05-expressions.md#5104-facts-from-other-constructs), rule 3. In the body, `n` is not `null` until it is assigned.
+
+```kotlin
+class Node(val value: Int, val next: Node?)
+
+fun sum(head: Node?): Int {
+    var n = head
+    var s = 0
+    while n != null {
+        s += n.value
+        n = n.next
+    }
+    return s
+}
+
+fun main() {
+    println(sum(Node(1, Node(2, null))))       // prints: 3
+}
+```
+
+### after-a-while-loop
+
+Section: [5.10.4](../05-expressions.md#5104-facts-from-other-constructs), rule 4.
+
+```kotlin
+fun f(x0: Any): Int {
+    var x = x0
+    while x !is String {
+        x = x.toString()
+    }
+    return x.length                    // x is a String
+}
+
+fun main() {
+    println(f(42))                     // prints: 2
+}
+```
+
+### after-a-while-loop-with-break
+
+Section: [5.10.4](../05-expressions.md#5104-facts-from-other-constructs), rule 4.
+
+```kotlin
+fun f(x0: Any, limit: Int): Int {
+    var x = x0
+    var i = 0
+    while x !is String {
+        if i == limit { break }
+        x = x.toString()
+        i++
+    }
+    return x.length                    // error: the loop may end by the break
+}
+```
+
+### var-assigned-in-a-loop
+
+Section: [5.10.5](../05-expressions.md#5105-flow-of-control). At the beginning of the loop, the fact from the initialization does not hold, because `t` is assigned in the loop.
+
+```kotlin
+fun f(s: String) {
+    var t: String? = s
+    for i in 0 ..< 3 {
+        println(t.length)              // error: t may be null
+        t = null
+    }
+}
+```
+
+### entries-of-a-when
+
+Section: [5.10.4](../05-expressions.md#5104-facts-from-other-constructs), rule 3. In the `else` entry, `s` is neither `null` nor a `Circle`.
+
+```kotlin
+sealed interface Shape
+class Circle(val r: Int) : Shape
+class Square(val side: Int) : Shape
+
+fun side(s: Shape?): Int = when s {
+    null -> -1
+    is Circle -> 0
+    else -> s.side
+}
+
+fun main() {
+    println(side(Square(5)))           // prints: 5
+    println(side(null))                // prints: -1
+}
+```
+
+### entry-with-a-guard-gives-no-fact
+
+Section: [5.10.4](../05-expressions.md#5104-facts-from-other-constructs), rule 3. An entry with a guard may fail to match because of the guard.
+
+```kotlin
+sealed interface Shape
+class Circle(val r: Int) : Shape
+class Square(val side: Int) : Shape
+
+fun side(s: Shape): Int = when s {
+    is Circle if s.r > 1 -> 0
+    else -> s.side                     // error: s may be a Circle
+}
+```
+
+### when-without-a-subject
+
+Section: [5.10.4](../05-expressions.md#5104-facts-from-other-constructs), rule 3.
+
+```kotlin
+fun f(s: String?): String = when {
+    s == null -> "null"
+    s.length > 2 -> "long"
+    else -> "short"
+}
+
+fun main() {
+    println(f(null))                   // prints: null
+    println(f("abc"))                  // prints: long
+    println(f("a"))                    // prints: short
+}
+```
+
+### smart-cast-after-elvis-with-a-jump
+
+Section: [5.10.4](../05-expressions.md#5104-facts-from-other-constructs), rule 5.
+
+```kotlin
+fun f(s: String?): Int {
+    s ?: return 0
+    return s.length
+}
+
+fun g(s: String?): Int {
+    val t = s ?: return -1
+    return t.length + s.length
+}
+
+fun main() {
+    println(f(null))                   // prints: 0
+    println(f("ab"))                   // prints: 2
+    println(g("ab"))                   // prints: 4
+}
+```
+
+### path-that-ends-with-nothing
+
+Section: [5.10.5](../05-expressions.md#5105-flow-of-control).
+
+```kotlin
+fun f(s: String?): Int {
+    if s == null { panic("no value") }
+    return s.length
+}
+
+fun main() {
+    println(f("abc"))                  // prints: 3
+}
+```
+
+### common-supertype-after-an-if
+
+Section: [5.10.5](../05-expressions.md#5105-flow-of-control).
+
+```kotlin
+interface Named { val name: String }
+class A : Named { override val name = "a" }
+class B : Named { override val name = "b" }
+
+fun f(x: Any): String {
+    if x is A {
+        println("A")
+    } else if x is B {
+        println("B")                   // prints: B
+    } else {
+        return "?"
+    }
+    return x.name                      // x is a Named
+}
+
+fun main() {
+    println(f(B()))                    // prints: b
+}
+```
+
+### no-widening-after-an-if
+
+Section: [5.10.5](../05-expressions.md#5105-flow-of-control).
+
+```kotlin
+fun f(x: Any, c: Boolean) {
+    if c {
+        if x !is Int32 { return }
+    } else {
+        if x !is Int { return }
+    }
+    val n: Int = x                     // error: x is not known to be an Int
+}
+```
+
+## 5.11 `if` expressions
+
+### if-used-as-an-expression-needs-else
+
+Section: [5.11](../05-expressions.md#511-if-expressions), rule 1.
+
+```kotlin
+fun f(c: Boolean, d: Boolean) {
+    val x = if c { 1 }                         // error: no else branch
+    val y = if c { 1 } else if d { 2 }         // error: the second if has no else branch
+}
+```
+
+### if-with-an-expected-type
+
+Section: [5.11](../05-expressions.md#511-if-expressions), rule 1.
+
+```kotlin
+fun pick(c: Boolean): Any = if c { 1 } else { "one" }
+
+fun main() {
+    println(pick(true))                // prints: 1
+    println(pick(false))               // prints: one
+}
+```
+
+### branch-not-assignable-to-the-expected-type
+
+Section: [5.11](../05-expressions.md#511-if-expressions), rule 1.
+
+```kotlin
+fun pick(c: Boolean): Int = if c { 1 } else { "one" }     // error: a String is not an Int
+```
+
+### if-without-an-expected-type
+
+Section: [5.11](../05-expressions.md#511-if-expressions), rule 1, and step 2 of [3.13](../03-types.md#313-common-supertype). The type of `x` is `Int`.
+
+```kotlin
+fun f(c: Boolean, a: Int32): Int {
+    val x = if c { a } else { 5000000000 }
+    return x
+}
+
+fun main() {
+    println(f(true, 7))                // prints: 7
+    println(f(false, 7))               // prints: 5000000000
+}
+```
+
+### if-used-as-a-statement
+
+Section: [5.11](../05-expressions.md#511-if-expressions), rule 2.
+
+```kotlin
+fun one(): Int = 1
+fun word(): String = "w"
+
+fun f(c: Boolean) {
+    if c { one() } else { word() }
+    if c { one() }
+}
+```
+
+### variables-of-the-initializer-in-else-if
+
+Section: [5.11](../05-expressions.md#511-if-expressions).
+
+```kotlin
+fun sign(m: Int): String {
+    return if val n = m - 2; n > 0 {
+        "positive"
+    } else if n < 0 {
+        "negative"
+    } else {
+        "zero"
+    }
+}
+
+fun main() {
+    println(sign(5))                   // prints: positive
+    println(sign(1))                   // prints: negative
+    println(sign(2))                   // prints: zero
+}
+```
+
+### if-at-the-end-of-a-lambda
+
+Section: [5.11](../05-expressions.md#511-if-expressions). Without an expected return type, an `if` without `else` at the end of the body is used as a statement, and the lambda returns `Unit`.
+
+```kotlin
+fun <R> call(f: () -> R): R = f()
+
+fun main() {
+    val u = call { if 1 > 0 { println("a") } }        // prints: a
+    println(u == Unit)                                // prints: true
+    val x = call { if 1 > 0 { 1 } else { 2 } }
+    println(x + 1)                                    // prints: 2
+}
+```
+
+### nested-if-at-the-end-of-a-lambda
+
+Section: [5.11](../05-expressions.md#511-if-expressions). The inner `if` has no `else`, so it is used as a statement, and the value of its branch is `Unit`.
+
+```kotlin
+fun <R> call(f: () -> R): R = f()
+
+fun main() {
+    val u = call {
+        if 1 > 0 {
+            if 2 > 1 { println("a") }                 // prints: a
+        } else {
+            println("b")
+        }
+    }
+    println(u == Unit)                                // prints: true
+}
+```
+
+### if-without-else-and-an-expected-value
+
+Section: [5.11](../05-expressions.md#511-if-expressions). The expected type `Int` gives the lambda the return type `Int`, so the `if` is used as an expression.
+
+```kotlin
+fun <R> call(f: () -> R): R = f()
+
+fun f(c: Boolean) {
+    val y: Int = call { if c { 1 } }          // error: no else branch
+}
+```
+
+### if-at-the-end-of-a-unit-lambda
+
+Section: [5.11](../05-expressions.md#511-if-expressions), and [6.3.1](../06-statements.md#631-permitted-expressions). The `if` is used as a statement, so the last expressions of its branches are expression statements. Kotlin accepts the error.
+
+```kotlin
+fun f(c: Boolean) {
+    val g: () -> Unit = { if c { println("a") } }             // OK
+    val h: () -> Unit = { if c { 1 } else { 2 } }             // error: 1 and 2 have no effect
+}
+```
+
+## 5.12 `when` expressions
+
+### subject-is-evaluated-once
+
+Section: [5.12.1](../05-expressions.md#5121-evaluation).
+
+```kotlin
+fun next(): Int {
+    println("next")                    // prints: next
+    return 2
+}
+
+fun main() {
+    val s = when next() {
+        1 -> "one"
+        2 -> "two"
+        else -> "many"
+    }
+    println(s)                         // prints: two
+}
+```
+
+### conditions-are-tried-from-left-to-right
+
+Section: [5.12.1](../05-expressions.md#5121-evaluation). After `v(2)` matches, no other condition is evaluated.
+
+```kotlin
+fun v(n: Int): Int {
+    println(n)                         // prints: 1 | 2
+    return n
+}
+
+fun main() {
+    val s = when 2 {
+        v(1), v(2), v(3) -> "a"
+        v(4) -> "b"
+        else -> "c"
+    }
+    println(s)                         // prints: a
+}
+```
+
+### in-and-is-conditions
+
+Section: [5.12.1](../05-expressions.md#5121-evaluation).
+
+```kotlin
+fun size(n: Int): String = when n {
+    0 -> "zero"
+    in 1 ..< 10 -> "small"
+    !in 0 .. 100 -> "out of range"
+    else -> "large"
+}
+
+fun kind(x: Any): String = when x {
+    is Int -> "Int"
+    is String -> "String ${x.length}"
+    !is Boolean -> "other"
+    else -> "Boolean"
+}
+
+fun main() {
+    println(size(0))                   // prints: zero
+    println(size(5))                   // prints: small
+    println(size(-1))                  // prints: out of range
+    println(size(50))                  // prints: large
+    println(kind(1))                   // prints: Int
+    println(kind("ab"))                // prints: String 2
+    println(kind(2.5))                 // prints: other
+    println(kind(true))                // prints: Boolean
+}
+```
+
+### guard
+
+Section: [5.12.1](../05-expressions.md#5121-evaluation).
+
+```kotlin
+fun f(x: Any): String = when x {
+    is String if x.length > 3 -> "long"
+    is String -> "short"
+    else -> "other"
+}
+
+fun main() {
+    println(f("abcd"))                 // prints: long
+    println(f("ab"))                   // prints: short
+    println(f(1))                      // prints: other
+}
+```
+
+### subject-variable
+
+Section: [5.12.1](../05-expressions.md#5121-evaluation).
+
+```kotlin
+fun find(): Any = "abc"
+
+fun main() {
+    val n = when val v = find() {
+        is String -> v.length
+        else -> 0
+    }
+    println(n)                         // prints: 3
+}
+```
+
+### condition-that-can-never-be-equal
+
+Section: [5.12.1](../05-expressions.md#5121-evaluation), and [5.8.1](../05-expressions.md#581--and-).
+
+```kotlin
+fun f(s: String) {
+    when s {
+        1 -> println("one")            // error: a String is never equal to an Int
+        else -> println("other")
+    }
+}
+```
+
+### conditions-without-a-subject
+
+Section: [5.12.1](../05-expressions.md#5121-evaluation).
+
+```kotlin
+fun f(n: Int) {
+    val a = when {
+        n -> 1                         // error: not a Boolean
+        else -> 0
+    }
+    val b = when {
+        in 0 ..< 5 -> 1                // error: in needs a subject
+        else -> 0
+    }
+}
+```
+
+### exhaustive-boolean-and-enum
+
+Section: [5.12.2](../05-expressions.md#5122-exhaustiveness), rules 1 and 2.
+
+```kotlin
+enum class Dir { UP, DOWN }
+
+fun f(b: Boolean): Int = when b {
+    true -> 1
+    false -> 0
+}
+
+fun g(d: Dir): String = when d {
+    Dir.UP -> "up"
+    Dir.DOWN -> "down"
+}
+
+fun main() {
+    println(f(false))                  // prints: 0
+    println(g(Dir.DOWN))               // prints: down
+}
+```
+
+### exhaustive-sealed-type
+
+Section: [5.12.2](../05-expressions.md#5122-exhaustiveness), rules 3 and 4. `Op` is covered by its subclasses in `eval`, and by `is Op` in `isOp`.
+
+```kotlin
+sealed interface Expr
+class Num(val n: Int) : Expr
+sealed class Op : Expr
+class Add(val a: Expr, val b: Expr) : Op()
+class Mul(val a: Expr, val b: Expr) : Op()
+
+fun eval(e: Expr): Int = when e {
+    is Num -> e.n
+    is Add -> eval(e.a) + eval(e.b)
+    is Mul -> eval(e.a) * eval(e.b)
+}
+
+fun isOp(e: Expr): Boolean = when e {
+    is Num -> false
+    is Op -> true
+}
+
+fun main() {
+    println(eval(Add(Num(2), Mul(Num(3), Num(4)))))    // prints: 14
+    println(isOp(Num(1)))                              // prints: false
+}
+```
+
+### exhaustive-nullable-type
+
+Section: [5.12.2](../05-expressions.md#5122-exhaustiveness), rule 5.
+
+```kotlin
+enum class Dir { UP, DOWN }
+
+fun f(d: Dir?): String = when d {
+    Dir.UP -> "up"
+    Dir.DOWN -> "down"
+    null -> "none"
+}
+
+fun main() {
+    println(f(null))                   // prints: none
+}
+```
+
+### not-exhaustive
+
+Section: [5.12.2](../05-expressions.md#5122-exhaustiveness).
+
+```kotlin
+enum class Dir { UP, DOWN }
+
+fun f(d: Dir?, n: Int, x: Any) {
+    val a = when d { Dir.UP -> 1; Dir.DOWN -> 2 }              // error: null is not covered
+    val b = when n { 0 -> 1; 1 -> 2 }                          // error: no else entry
+    val c = when x { !is String -> 1; is String -> 2 }         // error: !is covers no value
+}
+```
+
+### statement-that-must-be-exhaustive
+
+Section: [5.12.2](../05-expressions.md#5122-exhaustiveness).
+
+```kotlin
+enum class Dir { UP, DOWN }
+
+fun f(d: Dir, b: Boolean) {
+    when d { Dir.UP -> println("up") }         // error: DOWN is not covered
+    when b { true -> println("yes") }          // error: false is not covered
+}
+```
+
+### statement-that-need-not-be-exhaustive
+
+Section: [5.12.2](../05-expressions.md#5122-exhaustiveness).
+
+```kotlin
+fun f(n: Int) {
+    when n {
+        0 -> println("zero")           // prints: zero
+    }
+}
+
+fun main() {
+    f(0)
+    f(1)
+}
+```
+
+### guard-does-not-cover
+
+Section: [5.12.2](../05-expressions.md#5122-exhaustiveness). An entry with a guard does not cover `Circle`.
+
+```kotlin
+sealed interface Shape
+class Circle(val r: Int) : Shape
+class Square(val side: Int) : Shape
+
+fun f(s: Shape): Int {
+    val n = when s {                   // error: Circle is not covered
+        is Circle if s.r > 0 -> 1
+        is Square -> 2
+    }
+    return n
+}
+```
+
+### values-excluded-before-the-when
+
+Section: [5.12.2](../05-expressions.md#5122-exhaustiveness). After the `if`, `s` is known not to be a `Circle`.
+
+```kotlin
+sealed interface Shape
+class Circle(val r: Int) : Shape
+class Square(val side: Int) : Shape
+class Rect(val w: Int, val h: Int) : Shape
+
+fun f(s: Shape): Int {
+    if s is Circle { return 0 }
+    return when s {
+        is Square -> s.side
+        is Rect -> s.w
+    }
+}
+
+fun main() {
+    println(f(Rect(2, 3)))             // prints: 2
+}
+```
+
+### when-at-the-end-of-a-lambda
+
+Section: [5.12.1](../05-expressions.md#5121-evaluation), and [5.11](../05-expressions.md#511-if-expressions). A `when` that is not exhaustive corresponds to an `if` without `else`.
+
+```kotlin
+fun <R> call(f: () -> R): R = f()
+
+fun main() {
+    val u = call { when 1 { 1 -> println("one") } }   // prints: one
+    println(u == Unit)                                // prints: true
+}
+```
+
+## 5.13 Jump expressions
+
+### return-and-the-return-type
+
+Section: [5.13](../05-expressions.md#513-jump-expressions).
+
+```kotlin
+fun g(): Int = 1
+
+fun f(): Int {
+    return                             // error: the return type is Int
+}
+
+fun h() {
+    return g()                         // error: an Int is not a Unit
+}
+```
+
+### return-from-a-lambda-of-an-inline-function
+
+Section: [5.13](../05-expressions.md#513-jump-expressions), rules 2 and 3. `return@each` leaves the lambda, and `return it` leaves `firstNegative`.
+
+```kotlin
+inline fun each(xs: List<Int>, f: (Int) -> Unit) {
+    for x in xs { f(x) }
+}
+
+fun firstNegative(xs: List<Int>): Int {
+    each(xs) {
+        if it == 0 { return@each }
+        if it < 0 { return it }
+        println(it)                    // prints: 1 | 1 | 2
+    }
+    return 0
+}
+
+fun main() {
+    println(firstNegative(listOf(1, 0, -2, -3)))      // prints: -2
+    println(firstNegative(listOf(1, 2)))              // prints: 0
+}
+```
+
+### return-from-a-lambda-of-another-function
+
+Section: [5.13](../05-expressions.md#513-jump-expressions), rule 3.
+
+```kotlin
+fun each(xs: List<Int>, f: (Int) -> Unit) {
+    for x in xs { f(x) }
+}
+
+fun firstNegative(xs: List<Int>): Int {
+    each(xs) { if it < 0 { return it } }       // error: each is not inline
+    return 0
+}
+```
+
+### return-from-a-stored-lambda
+
+Section: [5.13](../05-expressions.md#513-jump-expressions), rule 3.
+
+```kotlin
+fun f(): Int {
+    val g: () -> Unit = { return 1 }   // error: the lambda is not passed to an inline function
+    g()
+    return 0
+}
+```
+
+### return-through-nested-lambdas
+
+Section: [5.13](../05-expressions.md#513-jump-expressions), rule 3. Each lambda that the `return` leaves must be passed to an `inline` function.
+
+```kotlin
+inline fun each(xs: List<Int>, f: (Int) -> Unit) {
+    for x in xs { f(x) }
+}
+
+fun later(f: () -> Unit) { f() }
+
+fun g(xs: List<Int>): Int {
+    each(xs) {
+        each(xs) { return 2 }          // OK
+    }
+    each(xs) {
+        later { return 1 }             // error: later is not inline
+    }
+    return 0
+}
+```
+
+### labels-of-lambdas
+
+Section: [5.13](../05-expressions.md#513-jump-expressions), rule 2. The value of a lambda can be given by a `return@L` that leaves it.
+
+```kotlin
+fun <R> call(f: () -> R): R = f()
+
+fun main() {
+    val n = call lit@{
+        if 1 > 0 { return@lit 1 }
+        2
+    }
+    println(n)                         // prints: 1
+    val m = call { return@call 3 }
+    println(m)                         // prints: 3
+}
+```
+
+### innermost-label
+
+Section: [5.13](../05-expressions.md#513-jump-expressions), rule 2. Both lambdas have the label `each`, and `return@each` leaves the inner one.
+
+```kotlin
+inline fun each(xs: List<Int>, f: (Int) -> Unit) {
+    for x in xs { f(x) }
+}
+
+fun main() {
+    each(listOf(1, 2)) {
+        val a = it
+        each(listOf(10, 20)) {
+            if it == 20 { return@each }
+            println(a + it)            // prints: 11 | 12
+        }
+    }
+}
+```
+
+### label-of-a-function
+
+Section: [5.13](../05-expressions.md#513-jump-expressions), rules 2 and 3.
+
+```kotlin
+inline fun each(xs: List<Int>, f: (Int) -> Unit) {
+    for x in xs { f(x) }
+}
+
+fun f(xs: List<Int>): Int {
+    each(xs) {
+        if it < 0 { return@f it }
+    }
+    return@f 0
+}
+
+fun main() {
+    println(f(listOf(1, -5)))          // prints: -5
+    println(f(listOf(1)))              // prints: 0
+}
+```
+
+### return-from-a-local-function
+
+Section: [5.13](../05-expressions.md#513-jump-expressions), rule 4.
+
+```kotlin
+fun outer(): Int {
+    fun inner(): Int {
+        return@outer 1                 // error: a local function cannot leave outer
+    }
+    return inner()
+}
+```
+
+### return-in-an-anonymous-function
+
+Section: [5.13](../05-expressions.md#513-jump-expressions), rule 1, and [5.14.5](../05-expressions.md#5145-anonymous-functions). The `return` leaves the anonymous function, not `main`.
+
+```kotlin
+fun twice(f: (Int) -> Int): Int = f(f(1))
+
+fun main() {
+    val n = twice(fun(x: Int): Int {
+        if x > 5 { return 0 }
+        return x + 10
+    })
+    println(n)                         // prints: 0
+}
+```
+
+### break-and-continue-in-a-lambda
+
+Section: [5.13](../05-expressions.md#513-jump-expressions), and [6.5.3](../06-statements.md#653-break-and-continue). The `continue` leaves a lambda that is passed to an `inline` function.
+
+```kotlin
+inline fun each(xs: List<Int>, f: (Int) -> Unit) {
+    for x in xs { f(x) }
+}
+
+fun main() {
+    for i in 0 ..< 3 {
+        each(listOf(i)) {
+            if it == 1 { continue }
+            println(it)                // prints: 0 | 2
+        }
+    }
+}
+```
+
+### break-in-a-lambda-of-another-function
+
+Section: [5.13](../05-expressions.md#513-jump-expressions), and [6.5.3](../06-statements.md#653-break-and-continue).
+
+```kotlin
+fun later(f: () -> Unit) { f() }
+
+fun f() {
+    for i in 0 ..< 3 {
+        later { break }                // error: later is not inline
+    }
+}
+```
+
+## 5.14 Function values
+
+### number-of-lambda-parameters
+
+Section: [5.14.1](../05-expressions.md#5141-parameters-of-lambda-literals), rules 1 and 2.
+
+```kotlin
+fun f() {
+    val a: (Int, Int) -> Int = { x -> x }      // error: two parameters are expected
+    val b: (Int, Int) -> Int = { it }          // error: it needs exactly one parameter
+    val c: () -> Int = { x -> 1 }              // error: no parameter is expected
+}
+```
+
+### types-of-lambda-parameters
+
+Section: [5.14.1](../05-expressions.md#5141-parameters-of-lambda-literals), rules 1, 2, and 4.
+
+```kotlin
+fun main() {
+    val a: (String) -> Int = { s -> s.length }
+    val b: (String) -> Int = { s: Any -> 1 }   // OK: String is a subtype of Any
+    val c: (Int, Int) -> Int = { _, y -> y }
+    val d: (Int) -> Int = { it * it }
+    println(a("abc"))                  // prints: 3
+    println(b("abc"))                  // prints: 1
+    println(c(1, 2))                   // prints: 2
+    println(d(4))                      // prints: 16
+}
+```
+
+### parameter-type-that-is-too-specific
+
+Section: [5.14.1](../05-expressions.md#5141-parameters-of-lambda-literals), rule 1.
+
+```kotlin
+fun f() {
+    val a: (Any) -> Int = { s: String -> 1 }   // error: Any is not a subtype of String
+}
+```
+
+### lambda-with-a-receiver
+
+Section: [5.14.1](../05-expressions.md#5141-parameters-of-lambda-literals), rule 3.
+
+```kotlin
+fun main() {
+    val f: String.() -> Int = { length + 1 }
+    val g: String.(Int) -> String = { n -> this + n }
+    println("abc".f())                 // prints: 4
+    println("a".g(2))                  // prints: a2
+}
+```
+
+### destructuring-parameter
+
+Section: [5.14.1](../05-expressions.md#5141-parameters-of-lambda-literals), rule 4.
+
+```kotlin
+data class P(val a: Int, val b: Int)
+
+fun main() {
+    val f: (P) -> Int = { (a, b) -> a * b }
+    println(f(P(3, 4)))                // prints: 12
+}
+```
+
+### lambda-without-an-expected-type
+
+Section: [5.14.1](../05-expressions.md#5141-parameters-of-lambda-literals).
+
+```kotlin
+fun main() {
+    val f = { x: Int -> x * 2 }
+    val g = { 42 }
+    println(f(3))                      // prints: 6
+    println(g())                       // prints: 42
+}
+```
+
+### untyped-parameters-without-an-expected-type
+
+Section: [5.14.1](../05-expressions.md#5141-parameters-of-lambda-literals).
+
+```kotlin
+fun f() {
+    val g = { x -> x }                 // error: x has no type
+    val h = { it }                     // error: the lambda has no parameters
+}
+```
+
+### innermost-it
+
+Section: [5.14.1](../05-expressions.md#5141-parameters-of-lambda-literals). The inner `it` is 10, and the outer one is 1. An implementation should warn.
+
+```kotlin
+fun apply1(n: Int, f: (Int) -> Int): Int = f(n)
+
+fun main() {
+    val r = apply1(1) { apply1(10) { it + 1 } + it }
+    println(r)                         // prints: 12
+}
+```
+
+### nullable-expected-function-type
+
+Section: [5.14.1](../05-expressions.md#5141-parameters-of-lambda-literals). After the initialization, `f` is not `null` ([5.10.4](../05-expressions.md#5104-facts-from-other-constructs)).
+
+```kotlin
+fun main() {
+    val f: ((Int) -> Int)? = { it + 1 }
+    println(f(1))                      // prints: 2
+}
+```
+
+### values-and-the-expected-return-type
+
+Section: [5.14.2](../05-expressions.md#5142-the-body). If `R` is `Unit`, the last expression is an expression statement. Kotlin accepts the second error.
+
+```kotlin
+fun f() {
+    val a: () -> Int = { "a" }         // error: a String is not an Int
+    val b: () -> Unit = { 1 + 1 }      // error: 1 + 1 has no effect
+}
+```
+
+### unit-lambda-discards-the-value
+
+Section: [5.14.2](../05-expressions.md#5142-the-body).
+
+```kotlin
+fun compute(): Int {
+    println("compute")                 // prints: compute
+    return 1
+}
+
+fun main() {
+    val f: () -> Unit = { compute() }
+    f()
+}
+```
+
+### unit-lambda-that-would-discard-a-result
+
+Section: [5.14.2](../05-expressions.md#5142-the-body), and [6.3.2](../06-statements.md#632-unused-results).
+
+```kotlin
+fun save(): Result<Unit, String> = Ok(Unit)
+
+fun f() {
+    val g: () -> Unit = { save() }     // error: the Result is discarded
+}
+```
+
+### return-type-from-the-values
+
+Section: [5.14.2](../05-expressions.md#5142-the-body). The values are `null` and `2`, so the return type is `Int?`.
+
+```kotlin
+fun main() {
+    val f = lit@{ c: Boolean ->
+        if c { return@lit null }
+        2
+    }
+    val x: Int? = f(true)
+    println(x)                         // prints: null
+    println(f(false))                  // prints: 2
+}
+```
+
+### captured-var-is-shared
+
+Section: [5.14.3](../05-expressions.md#5143-captured-variables).
+
+```kotlin
+fun main() {
+    var n = 0
+    val inc = { n++ }
+    inc()
+    inc()
+    println(n)                         // prints: 2
+    n = 10
+    inc()
+    println(n)                         // prints: 11
+}
+```
+
+### new-variable-in-each-iteration
+
+Section: [5.14.3](../05-expressions.md#5143-captured-variables). `k` is a new variable in each iteration, and `j` is a single variable.
+
+```kotlin
+fun main() {
+    val fs = Array<() -> Int>(3) { { -1 } }
+    var i = 0
+    while i < 3 {
+        val k = i
+        fs[i] = { k * 10 }
+        i++
+    }
+    val f0 = fs[0]
+    val f2 = fs[2]
+    println(f0())                      // prints: 0
+    println(f2())                      // prints: 20
+    var j = 0
+    val g = { j }
+    j = 5
+    println(g())                       // prints: 5
+}
+```
+
+### sam-conversion-of-a-java-interface
+
+Section: [5.14.4](../05-expressions.md#5144-sam-conversion). The method of `Runnable` corresponds to `() -> Unit`.
+
+```kotlin
+fun runIt(r: Runnable) { r.run() }
+
+fun main() {
+    runIt { println("a") }             // prints: a
+    val g: () -> Unit = { println("g") }
+    runIt(g)                           // prints: g
+    val r = Runnable { println("b") }
+    runIt(r)                           // prints: b
+}
+```
+
+### sam-conversion-needs-a-non-null-value
+
+Section: [5.14.4](../05-expressions.md#5144-sam-conversion).
+
+```kotlin
+fun runIt(r: Runnable) { r.run() }
+
+fun f(g: (() -> Unit)?) {
+    runIt(g)                           // error: g may be null
+}
+```
+
+### no-sam-conversion-for-garlic-interfaces
+
+Section: [5.14.4](../05-expressions.md#5144-sam-conversion).
+
+```kotlin
+interface Action {
+    fun act()
+}
+
+fun perform(a: Action) { a.act() }
+
+fun f() {
+    perform { println("a") }           // error: Action is declared in Garlic
+    val a = Action { println("a") }    // error
+}
+```
+
+### candidate-without-sam-conversion-is-preferred
+
+Section: [5.5.4](../05-expressions.md#554-the-most-specific-candidate).
+
+```kotlin
+fun h(f: () -> Unit): Int = 1
+fun h(r: Runnable): Int = 2
+
+fun main() {
+    println(h { })                     // prints: 1
+    val r = Runnable { }
+    println(h(r))                      // prints: 2
+}
+```
+
+### anonymous-functions
+
+Section: [5.14.5](../05-expressions.md#5145-anonymous-functions).
+
+```kotlin
+fun main() {
+    val f = fun(x: Int) = x * 2
+    val g = fun String.(n: Int): Int = length + n
+    println(f(3))                      // prints: 6
+    println("ab".g(1))                 // prints: 3
+}
+```
+
+### return-type-of-an-anonymous-function-with-a-block
+
+Section: [5.14.5](../05-expressions.md#5145-anonymous-functions), and [3.14](../03-types.md#314-omitted-types-in-declarations).
+
+```kotlin
+fun f() {
+    val g = fun(x: Int) { return x }   // error: the return type is Unit
+}
+```
+
+### references-to-functions-constructors-and-properties
+
+Section: [5.14.6](../05-expressions.md#5146-callable-references).
+
+```kotlin
+class P(val n: Int)
+
+fun twice(x: Int): Int = x * 2
+fun Int.square(): Int = this * this
+
+fun main() {
+    val f = ::twice
+    val mk = ::P
+    val n = P::n
+    val len = String::length
+    val sq = Int::square
+    println(f(4))                      // prints: 8
+    println(mk(3).n)                   // prints: 3
+    println(n(P(7)))                   // prints: 7
+    println(len("abc"))                // prints: 3
+    println(sq(5))                     // prints: 25
+}
+```
+
+### bound-reference
+
+Section: [5.14.6](../05-expressions.md#5146-callable-references). `make()` is evaluated once, when the reference is evaluated.
+
+```kotlin
+class Counter(val start: Int) {
+    fun next(step: Int): Int = start + step
+}
+
+fun make(): Counter {
+    println("make")                    // prints: make
+    return Counter(10)
+}
+
+fun main() {
+    val f = make()::next
+    println(f(1))                      // prints: 11
+    println(f(2))                      // prints: 12
+    val p = Counter(5)
+    val s = p::start
+    println(s())                       // prints: 5
+}
+```
+
+### reference-through-a-variable-named-like-a-type
+
+Section: [5.14.6](../05-expressions.md#5146-callable-references). `String` denotes the variable, so the reference is bound to it.
+
+```kotlin
+fun main() {
+    val String = "abc"
+    val f = String::length
+    println(f())                       // prints: 3
+}
+```
+
+### overloaded-reference
+
+Section: [5.14.6](../05-expressions.md#5146-callable-references).
+
+```kotlin
+fun h(x: Int): String = "Int"
+fun h(s: String): String = "String"
+
+fun main() {
+    val f: (String) -> String = ::h
+    val g: ((Int) -> String)? = ::h
+    println(f("a"))                    // prints: String
+    println(g(1))                      // prints: Int
+}
+```
+
+### overloaded-reference-that-is-not-determined
+
+Section: [5.14.6](../05-expressions.md#5146-callable-references).
+
+```kotlin
+fun h(x: Int): String = "Int"
+fun h(s: String): String = "String"
+
+fun f() {
+    val a = ::h                        // error: no expected type selects one
+    val b: (Boolean) -> String = ::h   // error: neither has this type
+}
+```
+
+### generic-reference
+
+Section: [5.14.6](../05-expressions.md#5146-callable-references).
+
+```kotlin
+fun <T> identity(x: T): T = x
+class Box<T>(val v: T)
+
+fun main() {
+    val f: (Int) -> Int = ::identity
+    val mk: (String) -> Box<String> = ::Box
+    println(f(5))                      // prints: 5
+    println(mk("a").v)                 // prints: a
+}
+```
+
+### generic-reference-without-an-expected-type
+
+Section: [5.14.6](../05-expressions.md#5146-callable-references).
+
+```kotlin
+fun <T> identity(x: T): T = x
+
+fun f() {
+    val g = ::identity                 // error: T cannot be determined
+}
+```
+
+### references-are-not-adapted
+
+Section: [5.14.6](../05-expressions.md#5146-callable-references). Kotlin accepts the errors.
+
+```kotlin
+fun greet(name: String, mark: String = "!"): String = name + mark
+fun sum(vararg xs: Int): Int = xs.size
+fun twice(x: Int): Int = x * 2
+
+fun f() {
+    val a: (String) -> String = ::greet            // error: the default value is not used
+    val b: (String, String) -> String = ::greet    // OK
+    val c: (Int, Int) -> Int = ::sum               // error: vararg
+    val d: (Int32) -> Int = ::twice                // error: no widening
+}
+```
+
+### class-literals
+
+Section: [5.14.7](../05-expressions.md#5147-class-literals). The classes are printed by `java.lang.Class.toString`.
+
+```kotlin
+inline fun <reified T> classOf(): java.lang.Class<T> = T::class
+
+fun main() {
+    println(String::class)             // prints: class java.lang.String
+    println(Int::class)                // prints: class java.lang.Long
+    println(Array<Int>::class)         // prints: class [J
+    println(classOf<String>())         // prints: class java.lang.String
+    val x: Any = 5
+    println(x::class)                  // prints: class java.lang.Long
+    val c: java.lang.Class<List<*>> = List::class
+}
+```
+
+### invalid-class-literals
+
+Section: [5.14.7](../05-expressions.md#5147-class-literals).
+
+```kotlin
+fun <T> f(s: String?) {
+    val a = List<String>::class        // error: type arguments are not permitted
+    val b = Array::class               // error: the element type is missing
+    val c = T::class                   // error: T is not reified
+    val d = s::class                   // error: s may be null
 }
 ```
