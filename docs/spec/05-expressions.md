@@ -462,7 +462,9 @@ The following conditions give facts about a stable value `x`. "When true" means 
 | `c && d` | the facts of both when true | only the facts that hold when `c` is false, and also when `d` is false |
 | `c \|\| d` | only the facts that hold when `c` is true, and also when `d` is true | the facts of both when false |
 
-If `e` is a safe call by rule 1 of [5.4.2](#542-) on a stable `x`, and a condition shows that the value of `e` is not `null`, then `x` is not `null` either. This also applies to a chain of safe calls.
+In the rows for `&&` and `||`, if `x` belongs to `T1` in one of the two cases and to `T2` in the other, the fact that holds in both is that `x` belongs to the common supertype of `T1` and `T2`, as after an `if` ([5.10.5](#5105-flow-of-control)). As in Kotlin 2, if `x is A || x is B` is true, `x` belongs to the common supertype of `A` and `B`.
+
+If `e` is a safe call by rule 1 of [5.4.2](#542-) on a stable `x`, and a condition shows that the value of `e` is not `null`, then `x` is not `null` either. This also applies to a chain of safe calls: if `a?.b?.c` is not `null`, then `a` is not `null`, and so is `a.b`, if it is stable.
 
 The right operand of `&&` is evaluated with the facts of the left operand when true, and that of `||` with the facts when false.
 
@@ -488,6 +490,7 @@ fun process(q: Result<Config, ConfigError>?) {
 2. An assignment to a local variable ends all earlier facts about it. After an initialization or assignment of a local variable with an expression of a non-null type, the variable is not `null`: after `var s: String? = "a"`, `s` is a `String`. This gives no other fact. After `val x: Any = 1`, the static type of `x` is still `Any`, because that is the type that was written. To use the more specific type, omit the declared type.
 3. In the branches of an `if`, in the body of a `while`, and in the entries of a `when`, the facts of the conditions hold. In a `when`, the facts that the earlier entries without a guard did not match also hold.
 4. After a `while` loop without a `break` that ends it, the facts of its condition when false hold.
+5. In `x ?: e`, `x` is not `null` on the path on which its value is the result, and is `null` on the path on which `e` is evaluated, as in Kotlin. By [5.10.5](#5105-flow-of-control), after `x ?: return`, `x` is not `null`.
 
 ### 5.10.5 Flow of control
 
