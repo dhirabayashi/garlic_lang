@@ -385,7 +385,7 @@ x == list.size()       // false, even if the size is 1: an Int is not equal to a
 
 It is a compile-time error if the static type of an operand is a primitive type, or `P?` for a primitive type `P`. An exception is a comparison with the literal `null`, which is permitted for nullable types. If the values are boxed values held as another type, such as `Any`, the result is unspecified.
 
-Whether two evaluations of equal literals, or of the same lambda literal, give the same object is unspecified, except that each evaluation of the same `BigInt` literal gives the same object ([4.2.3](04-conversions.md#423-other-numeric-literals)).
+Whether two evaluations of equal literals, or of the same lambda literal, give the same object is unspecified, except that each evaluation of the same `BigInt` literal, or of the same integer literal expression of type `BigInt`, gives the same object ([4.2.3](04-conversions.md#423-other-numeric-literals)).
 
 ## 5.9 Type tests and casts
 

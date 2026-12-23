@@ -178,10 +178,12 @@ fun f(x: Int32) {
 Section: [4.2.2](../04-conversions.md#422-the-type-of-an-integer-literal-expression), rule 2, and [4.6.2](../04-conversions.md#462-equality).
 
 ```kotlin
+fun some(): Int32? = 3
+
 fun none(): Int32? = null
 
 fun main() {
-    val x: Int32? = 3
+    val x = some()
     println(x == 3)                    // prints: true
     val y = none()
     println(y == 3)                    // prints: false
@@ -606,15 +608,16 @@ fun f(b: Byte) {
 
 ### as-does-not-convert
 
-Section: [4.4.4](../04-conversions.md#444-other-conversions), and [5.9](../05-expressions.md#59-type-tests-and-casts).
+Section: [4.4.4](../04-conversions.md#444-other-conversions), and [5.9](../05-expressions.md#59-type-tests-and-casts). After `b as Int32`, `b` is an `Int32` by rule 1 of [5.10.4](../05-expressions.md#5104-facts-from-other-constructs), so `b as Int` would be a compile-time error. `a` is therefore used for that cast.
 
 ```kotlin
 fun small(): Int32 = 5
 
 fun main() {
     val a: Any = small()
+    val b: Any = small()
     println(a as? Int)                 // prints: null
-    println((a as Int32).toInt())      // prints: 5
+    println((b as Int32).toInt())      // prints: 5
     val n = a as Int                   // panics
 }
 ```
@@ -1230,12 +1233,16 @@ fun main() {
 
 ### equality-of-nullable-numbers
 
-Section: [4.6.2](../04-conversions.md#462-equality).
+Section: [4.6.2](../04-conversions.md#462-equality). The values come from functions, so that the static types stay nullable ([5.10.4](../05-expressions.md#5104-facts-from-other-constructs)).
 
 ```kotlin
+fun some32(): Int32? = 3
+
+fun some(): Int? = 3
+
 fun main() {
-    val a: Int32? = 3
-    val b: Int? = 3
+    val a = some32()
+    val b = some()
     println(a == b)                    // prints: true
     val c: Int32? = null
     val d: Int? = null
@@ -1279,11 +1286,13 @@ fun f(n: Int, x: Float, d: Double?, c: Char, b: Boolean) {
 Section: [4.6.2](../04-conversions.md#462-equality).
 
 ```kotlin
+fun yes(): Boolean? = true
+
 fun main() {
     val c: Char? = null
     println(c == 'a')                  // prints: false
     println('a' == 'a')                // prints: true
-    val b: Boolean? = true
+    val b = yes()
     println(b == true)                 // prints: true
 }
 ```

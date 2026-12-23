@@ -49,8 +49,9 @@ Rules:
 1. `Int` is the default integer type, and is 64 bits wide. There are no unsigned integer types.
 2. No numeric type is a subtype of another. That an `Int32` can be used where an `Int` is required is a conversion (chapter 4), not subtyping. Therefore `List<Int32>` is not a subtype of `List<Int>`.
 3. `BigInt` is the same type as `java.math.BigInteger`. No wrapper object is created.
-4. The compiler provides the following names for the fixed-width types and `Char` ([5.4.1](05-expressions.md#541-)), as in Kotlin. They are constants ([7.6.3](07-declarations.md#763-constants)):
+4. The compiler provides the following names for the numeric types other than `BigInt`, and for `Char` ([5.4.1](05-expressions.md#541-)), as in Kotlin. They are constants ([7.6.3](07-declarations.md#763-constants)):
    - `Byte`, `Short`, `Int32`, `Int`, and `Char`: `MIN_VALUE` and `MAX_VALUE`, the smallest and the largest value of the type, for example `Int32.MIN_VALUE` and `Char.MAX_VALUE`
+   - `Char` also: `MIN_HIGH_SURROGATE`, `MAX_HIGH_SURROGATE`, `MIN_LOW_SURROGATE`, `MAX_LOW_SURROGATE`, `MIN_SURROGATE`, and `MAX_SURROGATE`, the bounds of the ranges of surrogate code units
    - `Float` and `Double`: `MIN_VALUE`, the smallest positive value; `MAX_VALUE`, the largest finite value; `POSITIVE_INFINITY`; `NEGATIVE_INFINITY`; and `NaN`
    - each of these types: `SIZE_BITS` and `SIZE_BYTES`, the width of its JVM type in bits and in bytes, as an `Int`
 
