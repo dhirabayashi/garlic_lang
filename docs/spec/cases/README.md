@@ -22,3 +22,4 @@ The files are named after the chapters:
 | 2 | [02-syntax.md](02-syntax.md) |
 | 3 | [03-types.md](03-types.md) |
 | 4 | [04-conversions.md](04-conversions.md) |
+| 5 | [05-expressions.md](05-expressions.md), 5.1 to 5.4 |
