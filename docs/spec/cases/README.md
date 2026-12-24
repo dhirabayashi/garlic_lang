@@ -23,3 +23,4 @@ The files are named after the chapters:
 | 3 | [03-types.md](03-types.md) |
 | 4 | [04-conversions.md](04-conversions.md) |
 | 5 | [05-expressions.md](05-expressions.md) |
+| 6 | [06-statements.md](06-statements.md) |
