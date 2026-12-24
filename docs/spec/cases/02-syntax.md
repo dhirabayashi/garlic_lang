@@ -284,7 +284,7 @@ val f: (Int) = { it }                  // error: "(Int)" is a parenthesized type
 
 ## 2.6 Statements and expressions
 
-### no-block-statement
+### scope-with-run
 
 Section: [2.6.1](../02-syntax.md#261-blocks-and-statements), rule 2.
 
@@ -297,7 +297,7 @@ fun main() {
 }
 ```
 
-### braces-at-the-beginning-of-a-statement
+### no-block-statement
 
 Section: [2.6.1](../02-syntax.md#261-blocks-and-statements), rule 2.
 

@@ -138,7 +138,7 @@ fun main() {
 }
 ```
 
-### underscore-only
+### quoted-underscore
 
 Section: [1.4](../01-lexical-structure.md#14-identifiers), rule 2.
 
@@ -149,7 +149,7 @@ fun main() {
 }
 ```
 
-### underscore-only-is-not-an-identifier
+### underscore-only
 
 Section: [1.4](../01-lexical-structure.md#14-identifiers), rule 2.
 
@@ -413,7 +413,7 @@ fun main() {
 
 ## 1.7 Operators and punctuation
 
-### no-single-ampersand
+### bitwise-operator-words
 
 Section: [1.7](../01-lexical-structure.md#17-operators-and-punctuation), note 1, and [1.7.1](../01-lexical-structure.md#171-bitwise-operators).
 
@@ -425,7 +425,7 @@ fun main() {
 }
 ```
 
-### no-c-style-bitwise-operators
+### no-single-ampersand
 
 Section: [1.7](../01-lexical-structure.md#17-operators-and-punctuation), note 1, and [1.7.1](../01-lexical-structure.md#171-bitwise-operators).
 
