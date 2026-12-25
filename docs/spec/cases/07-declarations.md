@@ -513,6 +513,9 @@ abstract class A {
 open data class D1(val x: Int)         // error: data and open
 abstract data class D2(val x: Int)     // error: data and abstract
 open enum class E1 { X }               // error: enum and open
+sealed data class D3(val x: Int)       // error: data and sealed
+abstract enum class E2 { X }           // error: enum and abstract
+sealed enum class E3 { X }             // error: enum and sealed
 ```
 
 ### modifiers-on-the-wrong-declarations
@@ -958,6 +961,8 @@ const val SHIFT = 1 shl 4
 const val FLAG = MOD > 0 && !false
 const val NAME = "garlic-${MOD}"
 const val WRAP = Int.MAX_VALUE &+ 1
+const val AB = "a" + "b"
+const val LETTER: Char = 'x'
 
 fun main() {
     println(LIMIT)                     // prints: 1996488706
@@ -966,6 +971,8 @@ fun main() {
     println(FLAG)                      // prints: true
     println(NAME)                      // prints: garlic-998244353
     println(WRAP)                      // prints: -9223372036854775808
+    println(AB)                        // prints: ab
+    println(LETTER)                    // prints: x
 }
 ```
 
@@ -984,6 +991,15 @@ const val D = 1 / 0                    // error: division by zero
 const val E = 10n                      // error: a BigInt literal
 const val F = listOf(1)                // error: not a constant expression, and List is not permitted
 const val G: Int get() = 1             // error: a getter with a body
+```
+
+### types-that-constants-cannot-have
+
+Section: [7.6.3](../07-declarations.md#763-constants), rule 1. The initializers are constant expressions, but the types are not permitted.
+
+```kotlin
+const val H: Int? = 1                  // error: a nullable type
+const val J: Any = 1                   // error: Any is not permitted
 ```
 
 ### member-properties-that-are-not-initialized
