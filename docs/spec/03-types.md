@@ -417,7 +417,7 @@ Rules:
 
 ## 3.10 Intersection types
 
-An *intersection type*, written `A & B` in this specification, is the type of the values that belong to both `A` and `B`. Intersection types cannot be written in source code. They arise only from common supertypes ([3.13](#313-common-supertype)), from smart casts (chapter 5), and as the non-null part `T & Any` of a type parameter ([3.3](#33-nullable-types)).
+An *intersection type*, written `A & B` in this specification, is the type of the values that belong to both `A` and `B`. Intersection types cannot be written in source code. They arise only from common supertypes ([3.13](#313-common-supertype)), from smart casts (chapter 5), and as the non-null part `T & Any` of a type parameter ([3.3](#33-nullable-types)), which also arises from Java declarations ([8.1.3](08-java-interop.md#813-nullness)).
 
 A value of type `A & B` has the members of both `A` and `B`. If both have a function with the same name and the same parameter types, or a property with the same name, they are treated as one member, whose type is that of the one with the more specific return or property type. If neither type is a subtype of the other, using the member is a compile-time error. Functions with different parameter types are overloads.
 

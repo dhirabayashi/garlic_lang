@@ -6,6 +6,7 @@ This list names the section that defines each term of the specification. A term 
 
 | Term | Defined in | Notes |
 | --- | --- | --- |
+| `Result` type | [3.7](03-types.md#37-result) |  |
 | applicable | [5.5.3](05-expressions.md#553-applicable-candidates) |  |
 | assignable | [5.1.3](05-expressions.md#513-expected-types) |  |
 | at least as specific | [5.5.4](05-expressions.md#554-the-most-specific-candidate) |  |
@@ -54,6 +55,7 @@ This list names the section that defines each term of the specification. A term 
 | intersection type | [3.10](03-types.md#310-intersection-types) |  |
 | invariant | [3.8.2](03-types.md#382-declaration-site-variance) |  |
 | iterator | [6.5.1](06-statements.md#651-for) |  |
+| Java declaration | [8.1.1](08-java-interop.md#811-java-declarations) |  |
 | label | [1.7.3](01-lexical-structure.md#173-labels-and-annotations) |  |
 | label reference | [1.7.3](01-lexical-structure.md#173-labels-and-annotations) |  |
 | line comment | [1.3](01-lexical-structure.md#13-comments) |  |
@@ -66,7 +68,9 @@ This list names the section that defines each term of the specification. A term 
 | nested class | [7.7.1](07-declarations.md#771-kinds-of-classes) |  |
 | non-null | [3.3](03-types.md#33-nullable-types) |  |
 | non-null part | [3.3](03-types.md#33-nullable-types) |  |
+| null-marked | [8.1.6](08-java-interop.md#816-null-marked-code) |  |
 | nullable | [3.3](03-types.md#33-nullable-types) |  |
+| nullness annotation | [8.1.4](08-java-interop.md#814-nullness-annotations) |  |
 | numeric literals | [1.8.1](01-lexical-structure.md#181-common-rules-for-numeric-literals) |  |
 | numeric types | [4.1](04-conversions.md#41-terms) |  |
 | open | [7.7.5](07-declarations.md#775-overriding) | of a member. An open class is one declared `open` |
@@ -75,13 +79,13 @@ This list names the section that defines each term of the specification. A term 
 | overflows | [4.5.2](04-conversions.md#452-integer-arithmetic) |  |
 | overrides | [7.7.5](07-declarations.md#775-overriding) |  |
 | plain | [2.1](02-syntax.md#21-notation-and-terminals) | a plain identifier, as opposed to a quoted one |
+| position | [8.1.3](08-java-interop.md#813-nullness) | of a type in a Java declaration |
 | possibly primitive | [3.1.1](03-types.md#311-primitive-and-reference-types) |  |
 | primary constructor | [7.7.2](07-declarations.md#772-constructors) |  |
 | primitive types | [3.1.1](03-types.md#311-primitive-and-reference-types) |  |
 | projection | [3.8.3](03-types.md#383-projections) |  |
 | reached | [6.1.2](06-statements.md#612-reachability) | a point of the program that can be reached |
 | reference type | [3.1.1](03-types.md#311-primitive-and-reference-types) |  |
-| `Result` type | [3.7](03-types.md#37-result) |  |
 | runtime-available | [3.11](03-types.md#311-erasure-and-runtime-types) |  |
 | safe call | [5.4.2](05-expressions.md#542-) |  |
 | scope | [7.2.1](07-declarations.md#721-scopes) | the scope of local declarations is given in [6.2.2](06-statements.md#622-scope) |

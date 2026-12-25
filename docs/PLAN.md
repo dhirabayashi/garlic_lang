@@ -280,7 +280,7 @@ Java から来る値は、null 性を示すアノテーションがない限り�
 | `long` | `Int` | null になり得ないため非 null |
 | `int` | `Int32` | `Int` が求められる場所では暗黙に拡張される(整数型の節を参照) |
 | `byte` / `short` / `float` / `double` / `boolean` / `char` | `Byte` / `Short` / `Float` / `Double` / `Boolean` / `Char` | 基本型の対応表を参照 |
-| ジェネリクス引数(`java.util.List<String>`) | `java.util.List<String?>?` | 要素も null 許容。厳密すぎるので緩和策が必要(未決事項) |
+| ジェネリクス引数(`java.util.List<String>`) | `java.util.List<String?>?` | 要素も null 許容(2026-12-25 決定)。緩和策は外部 null 性宣言ファイル等(未決) |
 
 Java のコレクション型は、Garlic でも Java の完全修飾名(`java.util.List` 等)で書く。単に `List` と書いた場合は Garlic の組み込みの `List` を指す。
 
@@ -1049,7 +1049,7 @@ JVM の仕様上の上限(超えるとクラスファイルとして不正)と�
 ### 未決事項
 
 - [ ] 言語の主な用途・想定ユーザー(競プロ専用の言語にしないことは決定済み。汎用か、特定用途寄りか)
-- [ ] Java 由来のジェネリクス型引数の null 性をどう倒すか(`String?` か、`String` にして警告か)
+- [x] Java 由来のジェネリクス型引数の null 性をどう倒すか → 注釈がなければ `String?` にする(`java.util.List<String>` は `java.util.List<String?>?`)。2026-12-25 決定(詳細は仕様書第 8 章)
 - [x] `Int` → `Int32` の縮小変換は明示させる(`toInt32()`)。2026-12-12 決定
 - [ ] `Int` を受け取る拡張関数を用意する Java API の範囲
 - [x] 整数のオーバーフローはデフォルトで例外にし、意図的な桁あふれは `&+` / `&-` / `&*` で書く。2026-12-13 決定
@@ -1179,6 +1179,10 @@ JVM の仕様上の上限(超えるとクラスファイルとして不正)と�
 - [x] `val` のプロパティにはセッターを書けない(Kotlin と同じ)。2026-12-25 決定(詳細は仕様書第 7 章)
 - [x] トップレベルのプロパティの初期化式で、そのプロパティ自身を名前で使うとコンパイルエラー(後のプロパティを使う場合と同じ扱い)。2026-12-25 決定(詳細は仕様書第 7 章)
 - [x] 定数(`const val`)の名前は、宣言より前の初期化式でも使える(値はコンパイル時に決まるため。Kotlin と同じ)。定数どうしの循環はコンパイルエラー。2026-12-25 決定(詳細は仕様書第 7 章)
+- [x] Java の raw 型(型引数のない `java.util.List` 等)は、スター射影 `java.util.List<*>` として読む(Kotlin と同じ)。2026-12-25 決定(詳細は仕様書第 8 章)
+- [x] Java のメソッドや構築子の引数にある参照型の配列(`String[]`)は `Array<out String?>?` として読み、`Array<String>` をそのまま渡せるようにする。戻り値とフィールドは `Array<String?>?`。2026-12-25 決定(詳細は仕様書第 8 章)
+- [x] 認める null 性の注釈は、Kotlin が対応として挙げるパッケージ(JetBrains、JSpecify、Android、JSR-305、FindBugs、Eclipse、Lombok、RxJava 3、Vert.x)の `Nullable` / `NonNull` 等。JSR-305 の既定を設ける注釈(`@ParametersAreNonnullByDefault` 等)は効かない(安全側で null 許容のまま)。同じ位置に両方の注釈があれば null 許容にして警告。2026-12-25 決定(詳細は仕様書第 8 章)
+- [x] Kotlin のクラスは、型を JVM のシグネチャから読み、null 性だけを `kotlin.Metadata` から取る。メタデータが読めなければ Java のクラスとして扱い、警告する。2026-12-25 決定(詳細は仕様書第 8 章)
 - [ ] トップレベルに直接書く形式を持つか
 - [ ] Java から見た Garlic の型(特化したコレクションに `java.util` のインターフェースを実装させるか等)
 - [ ] `go` とチャネルを入れるか。`select` を構文にするか関数にするか
