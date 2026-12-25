@@ -1183,7 +1183,9 @@ JVM の仕様上の上限(超えるとクラスファイルとして不正)と�
 - [x] Java のメソッドや構築子の引数にある参照型の配列(`String[]`)は `Array<out String?>?` として読み、`Array<String>` をそのまま渡せるようにする。戻り値とフィールドは `Array<String?>?`。2026-12-25 決定(詳細は仕様書第 8 章)
 - [x] 認める null 性の注釈は、Kotlin が対応として挙げるパッケージ(JetBrains、JSpecify、Android、JSR-305、FindBugs、Eclipse、Lombok、RxJava 3、Vert.x)の `Nullable` / `NonNull` 等。JSR-305 の既定を設ける注釈(`@ParametersAreNonnullByDefault` 等)は効かない(安全側で null 許容のまま)。同じ位置に両方の注釈があれば null 許容にして警告。2026-12-25 決定(詳細は仕様書第 8 章)
 - [x] Kotlin のクラスは、型を JVM のシグネチャから読み、null 性だけを `kotlin.Metadata` から取る。メタデータが読めなければ Java のクラスとして扱い、警告する。2026-12-25 決定(詳細は仕様書第 8 章)
-- [x] Java のクラスの親の型と型パラメータの境界では、型引数の中の型変数を null 許容にしない(`java.util.ArrayList<E>` の親は `java.util.List<E>`)。メンバーを通して読む値は、メンバーの型で null 許容のまま。2026-12-25 決定(詳細は仕様書第 8 章)
+- [x] Java のクラスの親の型と、その中の型引数、型パラメータの境界の中の型引数は null 許容にしない(`java.util.ArrayList<E>` の親は `java.util.List<E>`、Java の列挙型 `Level` の親は `Enum<Level>`)。`java.lang.Class` の型引数も null 許容にしない(`String::class` を `Class<T>` の引数に渡せるように)。メンバーを通して読む値は、メンバーの型で null 許容のまま。2026-12-25 決定、同日に範囲を広げた(詳細は仕様書第 8 章)
+- [x] Java の要素の型がボクシング型の配列(`Integer[]`)は、注釈にかかわらず要素を null 許容にする(`Array<Int32?>`。`Array<Int32>` は `int[]` のため)。2026-12-25 決定(詳細は仕様書第 8 章)
+- [x] JSR-305 の `@Nonnull` は `when` が `ALWAYS` のときだけ非 null。`@NullMarked` と `@NullUnmarked` が同じ要素に両方あれば、どちらも効かず警告。`in` と宣言された型パラメータ(`Comparable`)への `? extends U` は `*` にする。2026-12-25 決定(詳細は仕様書第 8 章)
 - [ ] トップレベルに直接書く形式を持つか
 - [ ] Java から見た Garlic の型(特化したコレクションに `java.util` のインターフェースを実装させるか等)
 - [ ] `go` とチャネルを入れるか。`select` を構文にするか関数にするか

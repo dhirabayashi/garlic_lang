@@ -37,13 +37,14 @@ Rules:
 2. The Java collection types are not mapped to the collections of Garlic. `java.util.List<String>` is the Java interface `java.util.List`, and is unrelated to the `List` of Garlic.
 3. A raw type is mapped to a star projection for each type parameter, as in Kotlin. Garlic code cannot write raw types ([3.1.2](03-types.md#312-type-names)).
 4. In the type of a parameter of a method or constructor, an array type of references is mapped to `Array<out S>`, so that an `Array<String>` can be passed to a parameter of type `Object[]`. If the elements are themselves such arrays, the same applies to them: the parameter type `String[][]` becomes `Array<out Array<out String>>` before [8.1.3](#813-nullness). This does not apply to arrays inside type arguments, nor to the types of fields and return values. Kotlin marks Java arrays with `(out)` for the same reason.
-5. A Java type parameter with the bounds `A & B` has the mapped bounds `A` and `B` ([3.8.1](03-types.md#381-type-parameters-and-bounds)). A type parameter without a bound has the bound `java.lang.Object`, which is mapped to `Any`.
+5. If the type parameter of the mapped type is declared `in` in Garlic, as that of `Comparable` is ([3.2.8](03-types.md#328-supertypes-of-the-built-in-types)), a wildcard `? extends U` for it is mapped to `*`, because `out V` would contradict the declared variance ([3.8.3](03-types.md#383-projections)). Likewise, `? super U` for a type parameter declared `out` is mapped to `*`.
+6. A Java type parameter with the bounds `A & B` has the mapped bounds `A` and `B` ([3.8.1](03-types.md#381-type-parameters-and-bounds)). A type parameter without a bound has the bound `java.lang.Object`, which is mapped to `Any`.
 
-**[Open]** Whether the boxed classes such as `java.lang.Integer` can be written as types in Garlic code, and what they denote there, is not yet decided. The mapped types of Kotlin classes that have no Java counterpart, such as the unsigned types and value classes, are not yet decided either.
+**[Open]** Whether the boxed classes such as `java.lang.Integer` can be written as types in Garlic code, and what they denote there, is not yet decided. The mapped types of Kotlin classes that have no Java counterpart, such as the unsigned types and value classes, and of the inner classes of generic Java classes, such as `G<String>.In<Integer>`, are not yet decided either.
 
 ### 8.1.3 Nullness
 
-A *position* of a type is the type itself, or a type that occurs in it at any depth: a type argument, the bound of a wildcard, the element type of an array, or a use of a type variable. The bounds of a type parameter are also positions. Each position whose mapped type is a reference type or a type parameter is made either nullable or non-null by the first of the following rules that applies:
+A *position* of a type is the type itself, or a type that occurs in it at any depth: a type argument, the bound of a wildcard, the element type of an array, or a use of a type variable. The bounds of a type parameter are also positions. Each position, other than a Java primitive type and `void`, is made either nullable or non-null by the first of the following rules that applies. This includes the boxed classes, such as `java.lang.Integer`, although they are mapped to primitive types:
 
 1. **Annotations.** If the position has a nullness annotation ([8.1.4](#814-nullness-annotations)), a nullable annotation makes it nullable, and a non-null annotation makes it non-null. A non-null annotation on a use of a type variable `T` gives the non-null part `T & Any` ([3.3](03-types.md#33-nullable-types)). If a position has both kinds, it is nullable, and an implementation SHOULD warn.
 2. **Kotlin metadata.** If the declaration is in a class compiled by Kotlin, the position is as specified in [8.1.5](#815-kotlin-classes).
@@ -51,7 +52,15 @@ A *position* of a type is the type itself, or a type that occurs in it at any de
 4. **Null-marked code.** If the declaration is in null-marked code ([8.1.6](#816-null-marked-code)), the position is as specified there.
 5. **Otherwise** the position is nullable. A type `U` becomes `U?`, and a use of a type variable `T` becomes `T?`.
 
-In the supertypes of a Java class and in the bounds of type parameters, a use of a type variable inside a type argument, at any depth, is the type parameter itself, and is not made nullable by rule 5. `java.util.ArrayList<E>` therefore has the supertype `java.util.List<E>`, and the bound `Comparable<T>` of `<T extends Comparable<T>>` is `Comparable<T>?`. Otherwise an `ArrayList<String>` would not be a `List<String>`, and `String` would not satisfy that bound. The values that are read through the members are still nullable, by the types of the members.
+Rule 5 does not apply to the following positions, which are non-null unless rules 1 to 4 make them nullable:
+
+- a supertype of a Java class, and the type arguments in it at any depth. `java.util.ArrayList<E>` has the supertype `java.util.List<E>`, and a Java enum class `Level` has the supertype `Enum<Level>`
+- the type arguments in the bounds of a type parameter, at any depth. The bound itself follows rule 5: the bound `Comparable<T>` of `<T extends Comparable<T>>` is `Comparable<T>?`
+- the type argument of `java.lang.Class`. A parameter `Class<T> c` has the type `Class<T>?`, so that `String::class`, of type `Class<String>` ([5.14.7](05-expressions.md#5147-class-literals)), can be passed to it
+
+Otherwise an `ArrayList<String>` would not be a `List<String>`, a Java enum class would not satisfy the bound `Enum<E>`, and `String` would not satisfy the bound `Comparable<T>`. The values that are read through the members are still nullable, by the types of the members.
+
+The element type of an array whose Java element type is a boxed class is always nullable, whatever rules 1 to 4 give: `Integer[]` is `Array<Int32?>`, which is represented as `Integer[]`. `Array<Int32>` would be `int[]` ([3.4.1](03-types.md#341-representation)).
 
 Rule 5 otherwise applies to every position, including type arguments and array elements, unlike in Kotlin, which uses platform types instead. A Java method `java.util.List<String> names()` without annotations returns a `java.util.List<String?>?`, and a parameter `String[] args` has the type `Array<out String?>?`. A primitive type is never affected: `int[]` becomes `Array<Int32>?`.
 
@@ -87,21 +96,22 @@ An implementation MAY recognize other annotations, for example from its configur
 
 Rules:
 
-1. The position of an annotation is the position at which Java places it ([JLS 9.7.4](https://docs.oracle.com/javase/specs/jls/se25/html/jls-9.html#jls-9.7.4)), as recorded in the class file. Annotations whose retention is `CLASS`, such as those of JetBrains, are read as well as those whose retention is `RUNTIME`. An annotation that can be applied to type uses therefore applies to the type that follows it: `@Nullable String[] f()` makes the elements nullable, and `String @Nullable [] f()` the array. An annotation that can be applied only to declarations, such as a method, a field, or a parameter, applies to the type of that declaration as a whole.
-2. Annotations that set a default for a scope, such as the JSR-305 annotations `@ParametersAreNonnullByDefault` and those declared with `@TypeQualifierDefault`, have no effect. The positions in their scope remain nullable. Kotlin reports warnings for them by default.
-3. A nullness annotation on a primitive type has no effect, and an implementation SHOULD warn about a nullable annotation there.
+1. The position of an annotation is the position at which Java places it ([JLS 9.7.4](https://docs.oracle.com/javase/specs/jls/se25/html/jls-9.html#jls-9.7.4)), as recorded in the class file. Annotations whose retention is `CLASS`, such as those of JetBrains, are read as well as those whose retention is `RUNTIME`. An annotation that can be applied to type uses therefore applies to the type that follows it: `@Nullable String[] f()` makes the elements nullable, and `String @Nullable [] f()` the array. An annotation that can be applied only to declarations, such as a method, a field, or a parameter, applies to the type of that declaration as a whole. If an annotation can be applied both to type uses and to declarations, as those of JetBrains can, the class file records it both ways, and the record as a declaration annotation is ignored: `@NotNull String[] f()` with the annotation of JetBrains makes only the elements non-null.
+2. The JSR-305 annotation `javax.annotation.Nonnull` is non-null only if its element `when` is `ALWAYS`, which is its default. With any other value, it is nullable: `@Nonnull(when = When.MAYBE)` is the definition of `@CheckForNull`.
+3. Annotations that set a default for a scope, such as the JSR-305 annotations `@ParametersAreNonnullByDefault` and those declared with `@TypeQualifierDefault`, have no effect. The positions in their scope remain nullable. Kotlin reports warnings for them by default.
+4. A nullness annotation on a primitive type has no effect, and an implementation SHOULD warn about a nullable annotation there.
 
 ### 8.1.5 Kotlin classes
 
-A class file with the annotation `kotlin.Metadata` was compiled by Kotlin. Its types are mapped from the JVM signatures by [8.1.2](#812-mapping-of-types), as for Java. The nullness of each position is then taken from the Kotlin types recorded in the metadata: a position is nullable if the Kotlin type there is nullable or a platform type, and non-null otherwise. A Kotlin `List<String>` returned by a function is therefore a `java.util.List<String>`, and a Kotlin `Int` is an `Int32`.
+A class file with the annotation `kotlin.Metadata` was compiled by Kotlin. Its types are mapped from the JVM signatures by [8.1.2](#812-mapping-of-types), as for Java. The nullness of each position is then taken from the Kotlin types recorded in the metadata: a position is nullable if the Kotlin type there is nullable or a platform type. A use of a type parameter `T` is `T`, `T?` is `T?`, and `T & Any` is `T & Any`. Any other position is non-null. The rules for boxed arrays and for supertypes in [8.1.3](#813-nullness) still apply. A Kotlin `List<String>` returned by a function is therefore a `java.util.List<String>`, and a Kotlin `Int` is an `Int32`.
 
 If the metadata cannot be read, for example because it was written by a later version of Kotlin than the implementation supports, the class is treated as a Java class, and an implementation SHOULD warn.
 
 ### 8.1.6 Null-marked code
 
-The JSpecify annotation `org.jspecify.annotations.NullMarked` can be applied to a module, a package, a class, or a method, and marks the code in it as *null-marked*: the declarations in the module or package, or in the body of the class or method, including nested classes. Packages are not nested: marking `a` does not mark `a.b`. The annotation `org.jspecify.annotations.NullUnmarked` on a package, class, or method inside such code ends it. The innermost of these annotations applies.
+The JSpecify annotation `org.jspecify.annotations.NullMarked` can be applied to a module, a package, a class, a method, or a constructor, and marks the code in it as *null-marked*: the declarations in the module or package, or the annotated class, method, or constructor itself, including its signature and type parameters, and everything in its body, including nested classes. Packages are not nested: marking `a` does not mark `a.b`. The annotation `org.jspecify.annotations.NullUnmarked` on a package, class, method, or constructor inside such code ends it. The innermost of these annotations applies. If one element has both, neither applies to it, and an implementation SHOULD warn.
 
-In null-marked code, a position without a nullness annotation is determined as follows, as JSpecify specifies:
+In null-marked code, a position without a nullness annotation is determined as follows. These rules follow JSpecify, but are not all of its rules:
 
 1. A type other than a use of a type variable is non-null.
 2. A use of a type variable `T` is the type parameter `T` itself. Whether it can be `null` depends on the type argument.

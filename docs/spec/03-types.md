@@ -186,7 +186,7 @@ Together, these rules ensure that code that handles `Array<T>` for an unknown `T
 
 If `T` is not possibly primitive, these rules do not apply.
 
-In these rules, `Array<T>` includes the projections `Array<out T>` and `Array<in T>`, but not `Array<T?>`, whose elements are always references. It occurs in a type if it is that type, or is contained in it at any depth, as in `List<Array<T>>` or `(Array<T>) -> Unit`. A `vararg` parameter declared with type `T` has type `Array<T>` ([3.4.5](#345-vararg-parameters)).
+In these rules, `Array<T>` includes the projections `Array<out T>` and `Array<in T>`, and `Array<T & Any>`, which arises from Java declarations ([8.1.3](08-java-interop.md#813-nullness)), but not `Array<T?>`, whose elements are always references. It occurs in a type if it is that type, or is contained in it at any depth, as in `List<Array<T>>` or `(Array<T>) -> Unit`. A `vararg` parameter declared with type `T` has type `Array<T>` ([3.4.5](#345-vararg-parameters)).
 
 ```kotlin
 inline fun <T> Array<T>.swap(i: Int, j: Int) { ... }
