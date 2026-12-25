@@ -232,7 +232,7 @@ A top-level property with a backing field MUST have an initializer.
 
 The top-level properties of a file are initialized in the order in which they are written, when a top-level function or a top-level property other than a constant of the file is used for the first time at run time. Classes are separate JVM classes, and using them does not initialize the properties of the file. The order between files is unspecified. If an initializer panics, the use that caused the initialization panics, and every later use of such a function or property of the file panics too.
 
-If a property is read before its initializer has completed, which is possible through a function call, or through cycles between files, the value read is the default value of its JVM type: `0`, `false`, or `null`, even for a non-null type. This is not the zero value of [3.9](03-types.md#39-zero-values): a `String` property can be `null`. An initializer that uses the property itself, or a later property of the same file, by its name is a compile-time error. An implementation SHOULD warn if an initializer calls a function of the same file that uses a later property.
+If a property is read before its initializer has completed, which is possible through a function call, or through cycles between files, the value read is the default value of its JVM type: `0`, `false`, or `null`, even for a non-null type. This is not the zero value of [3.9](03-types.md#39-zero-values): a `String` property can be `null`. An initializer that uses the property itself, or a later property of the same file, by its name is a compile-time error, unless that property is a constant ([7.6.3](#763-constants)). An implementation SHOULD warn if an initializer calls a function of the same file that uses a later property.
 
 ### 7.6.3 Constants
 
@@ -242,6 +242,7 @@ A top-level `val` declared with `const` is a *constant*. Its value is computed a
 2. Its initializer MUST be a *constant expression*: a literal other than a `BigInt` literal; the name of a constant, including the names that the compiler provides for the built-in types, such as `Int.MAX_VALUE`; an operator of chapter [4](04-conversions.md), including the infix bit operations, applied to constant expressions; `==`, `!=`, `<`, `<=`, `>`, `>=`, `&&`, `||`, and `!` on constant expressions; `+` on constant `String` values; a string template whose template expressions are constant expressions; or a constant expression in parentheses.
 Other functions, including the conversions such as `toInt32()`, are not constant expressions.
 3. If computing the value would panic, for example because of an overflow or a division by zero, it is a compile-time error.
+4. Because the value is computed at compile time, the name of a constant can be used in an initializer before the constant is declared, as in Kotlin. It is a compile-time error if a constant depends on itself, directly or through other constants.
 
 Constants can be used as arguments of annotations. Their use in other modules is specified in chapter 8.
 
