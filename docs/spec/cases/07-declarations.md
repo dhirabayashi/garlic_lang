@@ -976,6 +976,31 @@ fun main() {
 }
 ```
 
+### constants-used-before-their-declarations
+
+Section: [7.6.3](../07-declarations.md#763-constants), rule 4, and [7.6.2](../07-declarations.md#762-top-level-properties). The value of `TOTAL` is computed at compile time, and `doubled` reads the value of `BASE` and not a default value.
+
+```kotlin
+const val TOTAL = BASE + 1
+val doubled = BASE * 2
+const val BASE = 10
+
+fun main() {
+    println(TOTAL)                     // prints: 11
+    println(doubled)                   // prints: 20
+}
+```
+
+### constants-that-depend-on-themselves
+
+Section: [7.6.3](../07-declarations.md#763-constants), rule 4.
+
+```kotlin
+const val X = Y + 1                    // error: X depends on itself through Y
+const val Y = X + 1                    // error: Y depends on itself through X
+const val Z = Z                        // error: Z depends on itself
+```
+
 ### invalid-constants
 
 Section: [7.6.3](../07-declarations.md#763-constants).
