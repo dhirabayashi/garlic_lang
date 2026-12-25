@@ -24,4 +24,4 @@ The files are named after the chapters:
 | 4 | [04-conversions.md](04-conversions.md) |
 | 5 | [05-expressions.md](05-expressions.md) |
 | 6 | [06-statements.md](06-statements.md) |
-| 7 | [07-declarations.md](07-declarations.md) (7.1 to 7.6) |
+| 7 | [07-declarations.md](07-declarations.md) |

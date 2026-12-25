@@ -2,7 +2,7 @@
 
 These cases check the rules of [chapter 7](../07-declarations.md). Each case is also checked against the other chapters, so that a case that is accepted is a valid program. See [README.md](README.md) for the format.
 
-Each case is one source file in one module. Rules that need several files or modules, such as the default package, `internal` across modules, and the order of initialization between files, are therefore not checked here. No case depends on the rules that chapters 8 and 9 are to specify, except that some cases import Java classes and use them as types, without using their members.
+Each case is one source file in one module. Rules that need several files or modules, such as the default package, `internal` across modules, and the order of initialization between files, are therefore not checked here. No case depends on the rules that chapters 8 and 9 are to specify, except that some cases import Java classes and use them as types, without using their members, and some cases apply the Java annotations `java.lang.Deprecated` and `java.lang.SuppressWarnings`.
 
 ## 7.1 Modules, packages, and files
 
@@ -1040,4 +1040,770 @@ class C {
 abstract class D {
     abstract val c: Int                // OK: abstract
 }
+```
+
+## 7.7 Classes and interfaces
+
+### nested-and-local-classes
+
+Section: [7.7.1](../07-declarations.md#771-kinds-of-classes). A local class can use the variables of the enclosing scopes.
+
+```kotlin
+class Outer {
+    class Nested(val n: Int)
+}
+
+fun main() {
+    val k = 3
+    class Mul(val n: Int) {
+        fun value(): Int = n * k
+    }
+    println(Outer.Nested(4).n)         // prints: 4
+    println(Mul(2).value())            // prints: 6
+}
+```
+
+### nested-class-without-an-outer-instance
+
+Section: [7.7.1](../07-declarations.md#771-kinds-of-classes).
+
+```kotlin
+class Outer(val x: Int) {
+    class Nested {
+        fun f(): Int = x               // error: there is no instance of Outer
+    }
+}
+```
+
+### classes-that-cannot-be-subclassed-or-instantiated
+
+Section: [7.7.1](../07-declarations.md#771-kinds-of-classes), and [7.7.2](../07-declarations.md#772-constructors), rule 5.
+
+```kotlin
+class Final
+abstract class Shape
+interface I
+
+class A : Final()                      // error: Final is final
+fun f() {
+    val s = Shape()                    // error: Shape is abstract
+    val i = I()                        // error: an interface has no constructor
+}
+```
+
+### secondary-constructors
+
+Section: [7.7.2](../07-declarations.md#772-constructors), rules 1 and 2.
+
+```kotlin
+class Person(val name: String, var age: Int) {
+    constructor(name: String) : this(name, 0)
+    constructor(name: String, born: Int, now: Int) : this(name, now - born)
+}
+
+fun main() {
+    val p = Person("a", 1990, 2026)
+    println(p.age)                     // prints: 36
+    println(Person("b").age)           // prints: 0
+}
+```
+
+### secondary-constructors-without-a-primary-constructor
+
+Section: [7.7.2](../07-declarations.md#772-constructors), rule 3, and [7.7.3](../07-declarations.md#773-initialization). Each constructor that calls `super(...)` assigns `v`. `Leaf` calls `super()` implicitly.
+
+```kotlin
+open class Base(val tag: String)
+
+class Node : Base {
+    val v: Int
+    constructor(v: Int) : super("n") {
+        this.v = v
+    }
+    constructor() : this(7)
+}
+
+open class Root
+
+class Leaf : Root {
+    constructor(x: Int) {
+        println(x)                     // prints: 2
+    }
+}
+
+fun main() {
+    println(Node().v)                  // prints: 7
+    println(Node(1).tag)               // prints: n
+    Leaf(2)
+}
+```
+
+### invalid-constructors
+
+Section: [7.7.2](../07-declarations.md#772-constructors), rules 2, 3, and 6.
+
+```kotlin
+open class Base(val tag: String)
+
+class A(val x: Int) : Base("a") {
+    constructor() : super("b")         // error: a class with a primary constructor must use this(...)
+}
+
+class B : Base {
+    constructor() { }                  // error: super() is implied, and Base has no such constructor
+}
+
+class C(val x: Int) {
+    constructor(s: String) : this(s, 1)
+    constructor(s: String, n: Int) : this(s)   // error: a cycle of this(...) calls
+}
+```
+
+### order-of-initialization
+
+Section: [7.7.3](../07-declarations.md#773-initialization). The output is, in order: `this argument`, `super argument`, `base init`, `property a`, `init`, `property b`, `secondary body`.
+
+```kotlin
+fun thisArg(): Int {
+    println("this argument")           // prints: this argument
+    return 0
+}
+
+fun superArg(): Int {
+    println("super argument")          // prints: super argument
+    return 0
+}
+
+fun prop(s: String): Int {
+    println(s)                         // prints: property a | property b
+    return 0
+}
+
+open class Base(x: Int) {
+    init {
+        println("base init")           // prints: base init
+    }
+}
+
+class Derived(y: Int) : Base(superArg()) {
+    val a = prop("property a")
+    init {
+        println("init")                // prints: init
+    }
+    val b = prop("property b")
+    constructor() : this(thisArg()) {
+        println("secondary body")      // prints: secondary body
+    }
+}
+
+fun main() {
+    Derived()
+}
+```
+
+### open-function-called-during-construction
+
+Section: [7.7.3](../07-declarations.md#773-initialization). `n` is read before it is initialized, and has the default value of `long`. An implementation should warn.
+
+```kotlin
+open class Base {
+    init {
+        println(describe())            // prints: n=0
+    }
+    open fun describe(): String = "base"
+}
+
+class Derived : Base() {
+    val n = 5
+    override fun describe(): String = "n=$n"
+}
+
+fun main() {
+    Derived()
+}
+```
+
+### definite-assignment-of-properties
+
+Section: [7.7.3](../07-declarations.md#773-initialization).
+
+```kotlin
+class C(flag: Boolean) {
+    val a: Int
+    val b: Int
+    val c: Int                         // error: not assigned on every path
+    init {
+        println(a)                     // error: a is not yet assigned
+        if flag { a = 1 } else { a = 2 }
+        b = 1
+        b = 2                          // error: b is already assigned
+        if flag { c = 1 }
+    }
+    fun reset() {
+        a = 3                          // error: a val can be assigned only during construction
+    }
+}
+```
+
+### invalid-supertypes
+
+Section: [7.7.4](../07-declarations.md#774-supertypes).
+
+```kotlin
+open class P(val x: Int)
+open class Q
+interface I
+
+class A : P(1), Q()                    // error: two superclasses
+class B : P                            // error: the superclass needs arguments
+class C : String()                     // error: a built-in type is final
+class D : I, I                         // error: I is written twice
+interface J : Q()                      // error: an interface can only have interfaces as supertypes
+open class E : F()                     // error: a cycle
+open class F : E()                     // error: a cycle
+```
+
+### same-interface-with-different-type-arguments
+
+Section: [7.7.4](../07-declarations.md#774-supertypes), rule 3.
+
+```kotlin
+interface ByInt : Comparable<Int>
+interface ByString : Comparable<String>
+
+abstract class Both : ByInt, ByString  // error: Comparable with different type arguments
+```
+
+### overriding-and-dispatch
+
+Section: [7.7.5](../07-declarations.md#775-overriding). An override in an open class is open itself. A `var` can override a `val`, and the return type can be more specific.
+
+```kotlin
+open class Animal {
+    open val legs: Int = 4
+    open fun sound(): String = "..."
+    open fun self(): Any = "animal"
+    override fun toString(): String = "Animal"
+}
+
+open class Bird : Animal() {
+    override var legs: Int = 2
+    override fun sound(): String = "tweet"
+    override fun self(): String = "bird"
+}
+
+class Parrot : Bird() {
+    override fun sound(): String = "hello"
+}
+
+fun main() {
+    val a: Animal = Parrot()
+    println(a.sound())                 // prints: hello
+    println(a.legs)                    // prints: 2
+    println(Bird().self().length)      // prints: 4
+    println(a)                         // prints: Animal
+}
+```
+
+### invalid-overrides
+
+Section: [7.7.5](../07-declarations.md#775-overriding), rules 1 to 3.
+
+```kotlin
+open class A {
+    open fun f(): String = ""
+    fun g() { }
+    open var v: Int = 0
+    open val w: Any = 0
+    open val u: Int = 0
+}
+
+class B : A() {
+    fun f(): String = "x"              // error: override is missing
+    override fun h() { }               // error: h overrides nothing
+    override fun g() { }               // error: g is not open
+    override val v: Int = 1            // error: a val cannot override a var
+    override var w: Int = 1            // error: a var must have the type of the overridden val
+    override val u: String = ""        // error: String is not a subtype of Int
+}
+```
+
+### overriding-a-function-with-a-different-return-type
+
+Section: [7.7.5](../07-declarations.md#775-overriding), rule 1.
+
+```kotlin
+open class A {
+    open fun f(): String = ""
+}
+
+class B : A() {
+    override fun f(): Int = 0          // error: Int is not a subtype of String
+}
+```
+
+### private-member-of-a-superclass
+
+Section: [7.7.5](../07-declarations.md#775-overriding). A function with the signature of a `private` member is a new member.
+
+```kotlin
+open class A {
+    private fun f(): Int = 1
+    fun callF(): Int = f()
+}
+
+class B : A() {
+    fun f(): Int = 2
+}
+
+fun main() {
+    println(B().callF())               // prints: 1
+    println(B().f())                   // prints: 2
+}
+```
+
+### visibility-of-overrides
+
+Section: [7.7.5](../07-declarations.md#775-overriding), rule 4. Without a modifier, `B.f` is `protected`, like `A.f`.
+
+```kotlin
+open class A {
+    protected open fun f(): Int = 1
+    open fun g(): Int = 2
+}
+
+open class B : A() {
+    override fun f(): Int = 10
+    fun callF(): Int = f()
+}
+
+class C : A() {
+    public override fun f(): Int = 20  // OK: more visible
+}
+
+fun main() {
+    println(B().callF())               // prints: 10
+    println(C().f())                   // prints: 20
+}
+```
+
+### invalid-visibility-of-overrides
+
+Section: [7.7.5](../07-declarations.md#775-overriding), rule 4.
+
+```kotlin
+open class A {
+    open fun g(): Int = 2
+    protected open fun h() { }
+}
+
+interface I {
+    fun h()
+}
+
+class B : A() {
+    private override fun g(): Int = 3  // error: less visible than A.g
+}
+
+class C : A(), I {
+    override fun h() { }               // error: A.h and I.h have different visibilities
+}
+```
+
+### default-values-of-overrides
+
+Section: [7.7.5](../07-declarations.md#775-overriding), rule 5. The override uses the default value of the overridden function.
+
+```kotlin
+open class A {
+    open fun f(x: Int = 1): Int = x
+}
+
+class B : A() {
+    override fun f(x: Int): Int = x * 10
+}
+
+fun main() {
+    println(B().f())                   // prints: 10
+}
+```
+
+### invalid-parameters-of-overrides
+
+Section: [7.7.5](../07-declarations.md#775-overriding), rule 5.
+
+```kotlin
+open class A {
+    open fun f(x: Int = 1) { }
+    open fun g(vararg xs: Int) { }
+}
+
+class B : A() {
+    override fun f(x: Int = 2) { }     // error: an override cannot declare a default value
+    override fun g(xs: Array<Int>) { } // error: the parameter must be vararg
+}
+
+interface X {
+    fun k(a: Int = 1)
+}
+
+interface Y {
+    fun k(a: Int = 2)
+}
+
+class Z : X, Y {
+    override fun k(a: Int) { }         // error: two default values for a
+}
+```
+
+### several-inherited-implementations
+
+Section: [7.7.5](../07-declarations.md#775-overriding), rule 6.
+
+```kotlin
+open class A {
+    open fun f(): String = "A"
+}
+
+interface I {
+    fun f(): String = "I"
+}
+
+class B : A(), I                       // error: B must override f
+```
+
+### abstract-members-that-are-not-implemented
+
+Section: [7.7.5](../07-declarations.md#775-overriding).
+
+```kotlin
+abstract class Shape {
+    abstract fun area(): Int
+}
+
+interface Named {
+    val name: String
+}
+
+class Sq : Shape()                     // error: area is not implemented
+class Thing : Named                    // error: name is not implemented
+```
+
+### interface-members
+
+Section: [7.7.6](../07-declarations.md#776-interfaces). A function with a body is open, and a property with a getter is not abstract.
+
+```kotlin
+interface Greeter {
+    val name: String
+    val greeting: String get() = "hello"
+    fun greet(): String = "$greeting, $name"
+}
+
+class En(override val name: String) : Greeter
+
+class Fr(override val name: String) : Greeter {
+    override val greeting: String get() = "bonjour"
+}
+
+fun main() {
+    println(En("a").greet())           // prints: hello, a
+    println(Fr("b").greet())           // prints: bonjour, b
+}
+```
+
+### invalid-interface-members
+
+Section: [7.7.6](../07-declarations.md#776-interfaces).
+
+```kotlin
+interface I(val x: Int)                // error: an interface has no constructor
+
+interface J {
+    init { }                           // error: an interface has no init block
+    var v: Int = 0                     // error: an interface has no backing fields
+}
+```
+
+## 7.8 Data classes
+
+### generated-members-of-a-data-class
+
+Section: [7.8](../07-declarations.md#78-data-classes). `note` is not a component.
+
+```kotlin
+data class Point(val x: Int, val y: Int) {
+    var note = ""
+}
+
+data class Named(val name: String, val tag: String?)
+
+fun main() {
+    val p = Point(1, 2)
+    val q = p.copy(y = 5)
+    q.note = "moved"
+    println(p)                         // prints: Point(x=1, y=2)
+    println(q)                         // prints: Point(x=1, y=5)
+    println(p == Point(1, 2))          // prints: true
+    println(q == Point(1, 5))          // prints: true
+    println(p.hashCode() == Point(1, 2).hashCode())   // prints: true
+    val (x, y) = q
+    println(x + y)                     // prints: 6
+    println(Named("a", null))          // prints: Named(name=a, tag=null)
+}
+```
+
+### equality-of-floating-point-and-array-components
+
+Section: [7.8](../07-declarations.md#78-data-classes), rule 2. An implementation should warn about the array component.
+
+```kotlin
+data class F(val d: Double)
+data class A(val xs: Array<Int>)
+
+fun main() {
+    println(F(Double.NaN) == F(Double.NaN))    // prints: true
+    println(F(0.0) == F(-0.0))                 // prints: false
+    val xs = Array<Int>(1)
+    println(A(xs) == A(xs))                    // prints: true
+    println(A(xs) == A(Array<Int>(1)))         // prints: false
+}
+```
+
+### members-declared-by-a-data-class
+
+Section: [7.8](../07-declarations.md#78-data-classes). A declared `toString` replaces the generated one.
+
+```kotlin
+data class Money(val cents: Int) {
+    override fun toString(): String = "$cents cents"
+}
+
+fun main() {
+    println(Money(5))                  // prints: 5 cents
+    println(Money(5) == Money(5))      // prints: true
+}
+```
+
+### invalid-data-classes
+
+Section: [7.8](../07-declarations.md#78-data-classes).
+
+```kotlin
+data class A()                         // error: no parameters
+data class B(val x: Int, y: Int)       // error: y is not declared with val or var
+data class C(vararg val xs: Int)       // error: a vararg parameter
+
+data class D(val x: Int) {
+    fun copy(x: Int): D = this         // error: copy cannot be declared
+    operator fun component1(): Int = 0 // error: component1 cannot be declared
+}
+```
+
+### copy-has-the-visibility-of-the-constructor
+
+Section: [7.8](../07-declarations.md#78-data-classes).
+
+```kotlin
+data class Id private constructor(val n: Int)
+
+fun f(id: Id) {
+    val other = id.copy(n = 2)         // error: copy is private
+}
+```
+
+## 7.9 Sealed classes and interfaces
+
+### sealed-hierarchy
+
+Section: [7.9](../07-declarations.md#79-sealed-classes-and-interfaces). A subclass of a direct subclass is not restricted.
+
+```kotlin
+sealed class ConfigError {
+    data class NotFound(val path: String) : ConfigError()
+    open class Invalid(val line: Int) : ConfigError()
+}
+
+sealed interface Shape
+class Circle(val r: Int) : Shape
+
+fun describe(e: ConfigError): String = when e {
+    is ConfigError.NotFound -> "not found: ${e.path}"
+    is ConfigError.Invalid -> "invalid: ${e.line}"
+}
+
+fun main() {
+    class TooLong(line: Int) : ConfigError.Invalid(line)
+    println(describe(ConfigError.NotFound("a.conf")))  // prints: not found: a.conf
+    println(describe(TooLong(3)))                      // prints: invalid: 3
+    val s: Shape = Circle(1)
+    println(s is Circle)                               // prints: true
+}
+```
+
+### invalid-sealed-classes
+
+Section: [7.9](../07-declarations.md#79-sealed-classes-and-interfaces), and [7.7.2](../07-declarations.md#772-constructors).
+
+```kotlin
+sealed class Expr
+sealed class Pub public constructor()  // error: a constructor of a sealed class cannot be public
+sealed interface Shape
+
+fun f() {
+    val e = Expr()                     // error: Expr is abstract
+    class Local : Expr()               // error: a local class cannot be a direct subclass
+    class Square : Shape               // error: a local class cannot be a direct subtype
+}
+```
+
+## 7.10 Enum classes
+
+### members-of-enum-classes
+
+Section: [7.10](../07-declarations.md#710-enum-classes). `MARS` uses the default value of the constructor.
+
+```kotlin
+enum class Planet(val mass: Int = 1) {
+    EARTH(6), MARS
+}
+
+fun main() {
+    println(Planet.EARTH.name)         // prints: EARTH
+    println(Planet.MARS.ordinal)       // prints: 1
+    println(Planet.MARS.mass)          // prints: 1
+    println(Planet.entries)            // prints: [EARTH, MARS]
+    println(Planet.valueOf("MARS"))    // prints: MARS
+    println(Planet.valueOf("PLUTO"))   // prints: null
+    println(Planet.EARTH < Planet.MARS)        // prints: true
+    println(Planet.EARTH == Planet.EARTH)      // prints: true
+}
+```
+
+### entries-with-class-bodies
+
+Section: [7.10](../07-declarations.md#710-enum-classes), rules 3 and 4.
+
+```kotlin
+interface Labeled {
+    fun label(): String
+}
+
+enum class Op(val sym: String) : Labeled {
+    PLUS("+") {
+        override fun apply(a: Int, b: Int): Int = a + b
+    },
+    TIMES("*") {
+        override fun apply(a: Int, b: Int): Int = a * b
+        override fun toString(): String = "times"
+    }
+    abstract fun apply(a: Int, b: Int): Int
+    override fun label(): String = "<$sym>"
+}
+
+fun main() {
+    println(Op.PLUS.apply(2, 3))       // prints: 5
+    println(Op.TIMES.apply(2, 3))      // prints: 6
+    println(Op.TIMES.label())          // prints: <*>
+    println(Op.PLUS)                   // prints: PLUS
+    println(Op.TIMES)                  // prints: times
+}
+```
+
+### invalid-enum-classes
+
+Section: [7.10](../07-declarations.md#710-enum-classes).
+
+```kotlin
+open class Base
+
+enum class A : Base() { X }            // error: an enum class cannot have a superclass
+enum class B { X }
+class C : B()                          // error: an enum class cannot be a superclass
+
+enum class D {
+    X {
+        override fun f(): Int = 1
+    },
+    Y                                  // error: Y does not override f
+    abstract fun f(): Int
+}
+
+enum class E public constructor(val n: Int) { X(1) }   // error: the constructor of an enum class is private
+
+enum class F {
+    X;
+    val ordinal: Int = 0               // error: the name ordinal is reserved
+    override fun equals(other: Any?): Boolean = true   // error: equals cannot be overridden
+}
+
+enum class G(val n: Int) { X }         // error: X needs an argument
+```
+
+## 7.11 Annotations
+
+### annotations
+
+Section: [7.11](../07-declarations.md#711-annotations). `java.lang.Deprecated` and `java.lang.SuppressWarnings` are imported by default. One positional argument gives the array element `value`.
+
+```kotlin
+const val UNUSED = "unused"
+
+@Deprecated
+fun old() { }
+
+@java.lang.Deprecated(since = "1.0", forRemoval = false)
+fun older() { }
+
+@SuppressWarnings(UNUSED)
+fun a() { }
+
+@SuppressWarnings("unused", "rawtypes")
+fun b() { }
+
+fun main() {
+    println("ok")                      // prints: ok
+}
+```
+
+### invalid-annotations
+
+Section: [7.11](../07-declarations.md#711-annotations), rules 1 to 3.
+
+```kotlin
+fun name(): String = "unused"
+
+@NoSuchAnnotation                      // error: no such type
+fun a() { }
+
+@SuppressWarnings(name())              // error: not a constant expression
+fun b() { }
+
+@Deprecated @Deprecated                // error: Deprecated is not repeatable
+fun c() { }
+```
+
+### suppress
+
+Section: [7.11.1](../07-declarations.md#7111-suppress). A name that the implementation does not know is ignored, and an implementation should warn about it.
+
+```kotlin
+@file:Suppress("unused")
+
+@Suppress("unused", "no-such-warning")
+private fun helper(): Int = 1
+
+fun main() {
+    println("ok")                      // prints: ok
+}
+```
+
+### suppress-does-not-affect-errors
+
+Section: [7.11.1](../07-declarations.md#7111-suppress).
+
+```kotlin
+@Suppress("everything")
+fun f(): Int {
+}                                      // error: the end can be reached
 ```
