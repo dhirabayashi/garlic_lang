@@ -288,10 +288,10 @@ A class can have a *primary constructor*, written after its name, and any number
 2. If the class has a primary constructor, each secondary constructor MUST call another constructor of the same class with `: this(...)`, directly or indirectly leading to the primary one.
 3. If the class has no primary constructor, each secondary constructor calls a constructor of the superclass with `: super(...)`, or another secondary constructor with `: this(...)`. If neither is written, `: super()` is implied.
 4. A class that declares no constructor at all has a primary constructor without parameters.
-
-The constructors of a sealed class are `protected` unless they are declared `private`. Those of an enum class are always `private`. For these classes, declaring a constructor `public` or `internal` is a compile-time error, and so is `protected` for an enum class. Other constructors without a visibility modifier are `public`.
 5. Calling a constructor of an abstract or sealed class, other than from the constructor of a subclass, is a compile-time error.
 6. A cycle of `this(...)` calls is a compile-time error.
+
+The constructors of a sealed class are `protected` unless they are declared `private`. Those of an enum class are always `private`. For these classes, declaring a constructor `public` or `internal` is a compile-time error, and so is `protected` for an enum class. Other constructors without a visibility modifier are `public`.
 
 ### 7.7.3 Initialization
 
