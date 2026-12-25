@@ -56,7 +56,7 @@ The search for an expression name and a type name proceeds through the following
 
 The details for variables and for calls are specified in [5.2.1](05-expressions.md#521-simple-names) and [5.5.2](05-expressions.md#552-candidates). If the level that is used contains several types with the name, or several variables, it is a compile-time error. Functions with the same name are overloads, and are resolved as specified in [5.5](05-expressions.md#55-calls).
 
-A qualified name `a.b.c` in an expression or a type is resolved from the left. If `a` can be found as a variable, it denotes the variable. Otherwise, if it can be found as a type, it denotes the type. Otherwise it is the beginning of a package name. Each further identifier then denotes a member of what precedes it. If the first interpretation does not lead to a valid name, the others are not tried: if a local variable `java` exists, `java.util.List` is a compile-time error.
+A qualified name `a.b.c` in an expression is resolved from the left. If `a` can be found as a variable, it denotes the variable. Otherwise, if it can be found as a type, it denotes the type. Otherwise it is the beginning of a package name. Each further identifier then denotes a member of what precedes it. If the first interpretation does not lead to a valid name, the others are not tried: if a local variable `java` exists, the expression `java.util.Collections.emptyList()` is a compile-time error. In a type, variables are not considered, as in Kotlin: `a` denotes a type if one can be found, and otherwise the beginning of a package name.
 
 ### 7.2.3 Imports
 
@@ -209,7 +209,7 @@ A property is a value that is read by a *getter* and, for `var`, assigned by a *
 1. A property *with a backing field* has accessors without bodies. They are generated: the getter returns the stored value, and the setter stores the new value. An accessor without a body can still have a visibility and annotations, as in `var count = 0` followed by `private set`.
 2. A property *without a backing field* that is not abstract MUST have a getter with a body, and, if it is a `var`, a setter with a body. It MUST NOT have an initializer.
 
-An extension property has no backing field. An abstract property has no accessors with bodies and no initializer. A property of an interface is abstract, unless it has a getter with a body, in which case it has no backing field.
+A `val` MUST NOT have a setter. An extension property has no backing field. An abstract property has no accessors with bodies and no initializer. A property of an interface is abstract, unless it has a getter with a body, in which case it has no backing field.
 
 **[Open]** A property that has a backing field and an accessor with a body, which would use Kotlin's `field`, is not yet part of the language. It is a compile-time error.
 
@@ -232,7 +232,7 @@ A top-level property with a backing field MUST have an initializer.
 
 The top-level properties of a file are initialized in the order in which they are written, when a top-level function or a top-level property other than a constant of the file is used for the first time at run time. Classes are separate JVM classes, and using them does not initialize the properties of the file. The order between files is unspecified. If an initializer panics, the use that caused the initialization panics, and every later use of such a function or property of the file panics too.
 
-If a property is read before its initializer has completed, which is possible through a function call, or through cycles between files, the value read is the default value of its JVM type: `0`, `false`, or `null`, even for a non-null type. This is not the zero value of [3.9](03-types.md#39-zero-values): a `String` property can be `null`. An initializer that uses a later property of the same file by its name is a compile-time error. An implementation SHOULD warn if an initializer calls a function of the same file that uses a later property.
+If a property is read before its initializer has completed, which is possible through a function call, or through cycles between files, the value read is the default value of its JVM type: `0`, `false`, or `null`, even for a non-null type. This is not the zero value of [3.9](03-types.md#39-zero-values): a `String` property can be `null`. An initializer that uses the property itself, or a later property of the same file, by its name is a compile-time error. An implementation SHOULD warn if an initializer calls a function of the same file that uses a later property.
 
 ### 7.6.3 Constants
 
