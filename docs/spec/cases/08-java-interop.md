@@ -310,7 +310,7 @@ fun main() {
 
 ### bounds-of-java-type-parameters
 
-Section: [8.1.2](../08-java-interop.md#812-mapping-of-types), rule 5, and [8.1.3](../08-java-interop.md#813-nullness). The bounds are `Number?` and `Comparable<T>?`, which `Int` satisfies. The result is `T?`.
+Section: [8.1.2](../08-java-interop.md#812-mapping-of-types), rule 6, and [8.1.3](../08-java-interop.md#813-nullness). The bounds are `Number?` and `Comparable<T>?`, which `Int` satisfies. The result is `T?`.
 
 ```java
 // file: p/Bounds.java
@@ -437,6 +437,119 @@ import p.Gen
 
 fun f(xs: java.util.List<String?>) {
     val s: String = Gen.first(xs)      // error: the result is nullable
+}
+```
+
+### supertypes-enums-and-class-literals
+
+Section: [8.1.3](../08-java-interop.md#813-nullness). A supertype and its type arguments are not made nullable, nor are the type arguments in bounds and that of `java.lang.Class`. `Names` is therefore a `java.util.List<String>`, `Level` satisfies the bound `Enum<E>`, and a class literal can be passed.
+
+```java
+// file: p/Level.java
+package p;
+
+public enum Level { LOW, HIGH }
+```
+
+```java
+// file: p/Names.java
+package p;
+
+public class Names extends java.util.ArrayList<String> { }
+```
+
+```java
+// file: p/Kinds.java
+package p;
+
+public class Kinds {
+    public static <E extends Enum<E>> int count(Class<E> c) { return c.getEnumConstants().length; }
+    public static <T> String nameOf(Class<T> c) { return c.getSimpleName(); }
+}
+```
+
+```kotlin
+import p.Kinds
+import p.Level
+import p.Names
+
+fun main() {
+    val xs: java.util.ArrayList<String> = Names()
+    val ys: java.util.List<String> = xs
+    println(ys.size())                     // prints: 0
+    println(Kinds.count(Level::class))     // prints: 2
+    println(Kinds.nameOf(String::class))   // prints: String
+}
+```
+
+### arrays-of-boxed-classes
+
+Section: [8.1.3](../08-java-interop.md#813-nullness). In null-marked code, the elements of `Integer[]` are still nullable, because `Array<Int32>` would be `int[]`.
+
+```java
+// file: p/Boxed.java
+package p;
+
+import org.jspecify.annotations.NullMarked;
+
+@NullMarked
+public class Boxed {
+    public static Integer[] values() { return new Integer[] {1, null}; }
+}
+```
+
+```kotlin
+import p.Boxed
+
+fun main() {
+    val v: Array<Int32?> = Boxed.values()
+    println(v[0])                      // prints: 1
+    println(v[1])                      // prints: null
+}
+```
+
+### arrays-of-boxed-classes-are-not-primitive-arrays
+
+Section: [8.1.3](../08-java-interop.md#813-nullness).
+
+```java
+// file: p/Boxed.java
+package p;
+
+import org.jspecify.annotations.NullMarked;
+
+@NullMarked
+public class Boxed {
+    public static Integer[] values() { return new Integer[] {1}; }
+}
+```
+
+```kotlin
+import p.Boxed
+
+fun f() {
+    val v: Array<Int32> = Boxed.values()       // error: the elements are Int32?
+}
+```
+
+### wildcard-for-a-contravariant-parameter
+
+Section: [8.1.2](../08-java-interop.md#812-mapping-of-types), rule 5. `Comparable<? extends String>` is `Comparable<*>`, because the parameter of `Comparable` is declared `in`.
+
+```java
+// file: p/Cmp.java
+package p;
+
+public class Cmp {
+    public static int zero(Comparable<? extends String> c) { return 0; }
+}
+```
+
+```kotlin
+import p.Cmp
+
+fun main() {
+    println(Cmp.zero("a"))             // prints: 0
 }
 ```
 
@@ -657,6 +770,102 @@ fun f() {
 }
 ```
 
+### annotation-recorded-both-ways
+
+Section: [8.1.4](../08-java-interop.md#814-nullness-annotations), rule 1. The annotation of JetBrains is recorded on the method and on the element type. Only the element type counts, so the array itself is nullable.
+
+```java
+// file: p/Jb.java
+package p;
+
+import org.jetbrains.annotations.NotNull;
+
+public class Jb {
+    public static @NotNull String[] names() { return new String[] {"a"}; }
+}
+```
+
+```kotlin
+import p.Jb
+
+fun main() {
+    val a: Array<String>? = Jb.names()
+    println(a?.size)                   // prints: 1
+}
+```
+
+### annotation-recorded-both-ways-does-not-apply-to-the-array
+
+Section: [8.1.4](../08-java-interop.md#814-nullness-annotations), rule 1.
+
+```java
+// file: p/Jb.java
+package p;
+
+import org.jetbrains.annotations.NotNull;
+
+public class Jb {
+    public static @NotNull String[] names() { return new String[] {"a"}; }
+}
+```
+
+```kotlin
+import p.Jb
+
+fun f() {
+    val a: Array<String> = Jb.names()          // error: the array itself is nullable
+}
+```
+
+### nonnull-with-when-maybe
+
+Section: [8.1.4](../08-java-interop.md#814-nullness-annotations), rule 2.
+
+```java
+// file: p/When2.java
+package p;
+
+import javax.annotation.Nonnull;
+import javax.annotation.meta.When;
+
+public class When2 {
+    public static @Nonnull(when = When.MAYBE) String maybe() { return null; }
+}
+```
+
+```kotlin
+import p.When2
+
+fun main() {
+    val s: String? = When2.maybe()
+    println(s)                         // prints: null
+}
+```
+
+### nonnull-with-when-maybe-is-nullable
+
+Section: [8.1.4](../08-java-interop.md#814-nullness-annotations), rule 2.
+
+```java
+// file: p/When2.java
+package p;
+
+import javax.annotation.Nonnull;
+import javax.annotation.meta.When;
+
+public class When2 {
+    public static @Nonnull(when = When.MAYBE) String maybe() { return null; }
+}
+```
+
+```kotlin
+import p.When2
+
+fun f() {
+    val s: String = When2.maybe()      // error: the result is nullable
+}
+```
+
 ### both-kinds-of-annotations
 
 Section: [8.1.3](../08-java-interop.md#813-nullness), rule 1. The position is nullable, and an implementation should warn.
@@ -732,7 +941,7 @@ fun main() {
 
 ### default-annotations-have-no-effect
 
-Section: [8.1.4](../08-java-interop.md#814-nullness-annotations), rule 2. The parameter and the result remain nullable.
+Section: [8.1.4](../08-java-interop.md#814-nullness-annotations), rule 3. The parameter and the result remain nullable.
 
 ```java
 // file: p/Defaults.java
@@ -757,7 +966,7 @@ fun main() {
 
 ### annotation-on-a-primitive-type
 
-Section: [8.1.4](../08-java-interop.md#814-nullness-annotations), rule 3. The annotation has no effect, and an implementation should warn.
+Section: [8.1.4](../08-java-interop.md#814-nullness-annotations), rule 4. The annotation has no effect, and an implementation should warn.
 
 ```java
 // file: p/Prim.java
@@ -911,6 +1120,82 @@ fun f() {
 }
 ```
 
+### null-marked-constructor
+
+Section: [8.1.6](../08-java-interop.md#816-null-marked-code). Only the constructor with one parameter is null-marked.
+
+```java
+// file: p/Ctor.java
+package p;
+
+import org.jspecify.annotations.NullMarked;
+
+public class Ctor {
+    @NullMarked
+    public Ctor(String s) { }
+    public Ctor(String a, String b) { }
+}
+```
+
+```kotlin
+import p.Ctor
+
+fun f() {
+    Ctor("a")
+    Ctor(null, null)
+}
+```
+
+### null-marked-constructor-is-checked
+
+Section: [8.1.6](../08-java-interop.md#816-null-marked-code).
+
+```java
+// file: p/Ctor.java
+package p;
+
+import org.jspecify.annotations.NullMarked;
+
+public class Ctor {
+    @NullMarked
+    public Ctor(String s) { }
+}
+```
+
+```kotlin
+import p.Ctor
+
+fun f() {
+    Ctor(null)                         // error: the parameter is non-null
+}
+```
+
+### null-marked-and-null-unmarked
+
+Section: [8.1.6](../08-java-interop.md#816-null-marked-code). If a class has both annotations, neither applies, and an implementation should warn.
+
+```java
+// file: p/Twice.java
+package p;
+
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.NullUnmarked;
+
+@NullMarked
+@NullUnmarked
+public class Twice {
+    public static String s() { return "s"; }
+}
+```
+
+```kotlin
+import p.Twice
+
+fun f() {
+    val s: String = Twice.s()          // error: the class is not null-marked
+}
+```
+
 ### null-marked-package
 
 Section: [8.1.6](../08-java-interop.md#816-null-marked-code). The package `p` is null-marked.
@@ -987,8 +1272,10 @@ fun f() {
 | 8.1.2 rule 2: Java collections are not Garlic collections | `java-collections-are-not-garlic-collections`, `java-list-is-not-a-list` |
 | 8.1.2 rule 3: raw types are star projections | `raw-types`, `raw-type-cannot-be-added-to` |
 | 8.1.2 rule 4: arrays of references in parameters are projected with `out` | `arrays`, `arrays-that-are-not-projected` |
-| 8.1.2 rule 5: bounds of Java type parameters | `bounds-of-java-type-parameters` |
-| 8.1.2 Open: boxed classes in Garlic code, Kotlin types without a Java counterpart | not checked: Open |
+| 8.1.2 rule 5: `? extends U` for a parameter declared `in` is `*` | `wildcard-for-a-contravariant-parameter` |
+| 8.1.2 rule 6: bounds of Java type parameters | `bounds-of-java-type-parameters`, `supertypes-enums-and-class-literals` |
+| 8.1.2 Open: boxed classes in Garlic code, Kotlin types without a Java counterpart, inner classes of generic classes | not checked: Open |
+| 8.1.3: every position other than primitive types and `void`, including boxed classes | `primitive-types`, `boxed-types`, `boxed-types-are-nullable` |
 | 8.1.3 rule 1: nullness annotations | `nullness-annotations`, `nullness-annotations-are-checked` |
 | 8.1.3 rule 1: a non-null use of a type variable is `T & Any` | `non-null-use-of-a-type-variable` |
 | 8.1.3 rule 1: both kinds of annotations give a nullable type, and SHOULD warn | `both-kinds-of-annotations`, `both-kinds-of-annotations-give-a-nullable-type` |
@@ -996,16 +1283,21 @@ fun f() {
 | 8.1.3 rule 3: external nullness declarations | not checked: Open |
 | 8.1.3 rule 4: null-marked code | `null-marked-class` |
 | 8.1.3 rule 5: otherwise nullable, including type arguments and array elements | `unannotated-types-are-nullable`, `java-list-is-not-a-list`, `arrays`, `type-variables`, `use-of-a-type-variable-is-nullable` |
-| 8.1.3: type variables inside type arguments of supertypes and bounds are not made nullable | `wildcards-and-supertypes`, `bounds-of-java-type-parameters` |
+| 8.1.3: supertypes, the type arguments in them and in bounds, and the type argument of `Class` are not made nullable | `wildcards-and-supertypes`, `bounds-of-java-type-parameters`, `supertypes-enums-and-class-literals` |
+| 8.1.3: the elements of arrays of boxed classes are always nullable | `arrays-of-boxed-classes`, `arrays-of-boxed-classes-are-not-primitive-arrays` |
 | 8.1.3: `?` is `*`, with the bound of the type parameter | `wildcards-and-supertypes` |
 | 8.1.4: the packages and names of nullness annotations | `nullness-annotations`, `annotations-from-other-packages` |
 | 8.1.4: an implementation MAY recognize other annotations | not checked: depends on the implementation |
 | 8.1.4 rule 1: type-use and declaration annotations, and arrays | `annotations-on-arrays`, `wrong-positions-on-arrays`, `declaration-annotation-on-an-array`, `declaration-annotation-does-not-apply-to-the-elements` |
-| 8.1.4 rule 2: default annotations have no effect | `default-annotations-have-no-effect` |
-| 8.1.4 rule 3: an annotation on a primitive type has no effect, and SHOULD warn | `annotation-on-a-primitive-type` |
-| 8.1.5: nullness from Kotlin metadata, and unreadable metadata SHOULD warn | not checked: needs classes compiled by Kotlin |
+| 8.1.4 rule 1: CLASS retention, and the record as a declaration annotation is ignored | `nullness-annotations`, `annotation-recorded-both-ways`, `annotation-recorded-both-ways-does-not-apply-to-the-array` |
+| 8.1.4 rule 2: `Nonnull` is non-null only with `when = ALWAYS` | `nonnull-with-when-maybe`, `nonnull-with-when-maybe-is-nullable` |
+| 8.1.4 rule 3: default annotations have no effect | `default-annotations-have-no-effect` |
+| 8.1.4 rule 4: an annotation on a primitive type has no effect, and SHOULD warn | `annotation-on-a-primitive-type` |
+| 8.1.5: nullness from Kotlin metadata, type parameters keep their nullness, and unreadable metadata SHOULD warn | not checked: needs classes compiled by Kotlin |
 | 8.1.6: `@NullMarked` on a class, including nested classes | `null-marked-class`, `null-marked-class-is-checked` |
 | 8.1.6: `@NullMarked` on a package, which is not nested | `null-marked-package`, `packages-are-not-nested` |
+| 8.1.6: `@NullMarked` on a constructor, including its signature | `null-marked-constructor`, `null-marked-constructor-is-checked` |
+| 8.1.6: both annotations on one element: neither applies, and SHOULD warn | `null-marked-and-null-unmarked` |
 | 8.1.6: `@NullMarked` on a module | not checked: the Java files of a case are not compiled as a module |
 | 8.1.6: `@NullUnmarked`, and the innermost annotation applies | `null-unmarked-method`, `null-unmarked-method-is-nullable` |
 | 8.1.6 rule 1: unannotated types are non-null | `null-marked-class`, `null-marked-class-is-checked` |
