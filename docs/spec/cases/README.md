@@ -4,7 +4,9 @@ Each file in this directory collects example programs for one chapter of the spe
 
 ## Format
 
-Each case is a level-3 heading with a name, a line `Section:` that links to the rules it checks, and one code block.
+Each case is a level-3 heading with a name, a line `Section:` that links to the rules it checks, and one code block of Garlic, marked `kotlin`.
+
+A case can also have code blocks of Java, marked `java`, before the Garlic block. Each begins with a line `// file: ` and the path of the file, such as `// file: p/Names.java`. The Java files are compiled with `javac` before the Garlic file, and their classes are on the class path of the Garlic file. The annotations of JSpecify (`org.jspecify.annotations`), JetBrains (`org.jetbrains.annotations`), and JSR-305 (`javax.annotation`) are on the class path of both. The comments described below apply only to the Garlic block.
 
 - A line with the comment `// error` or `// error: …` MUST be rejected with a compile-time error. A conforming implementation reports an error on that line, or, for an error that spans several lines, on one of them. If there is any such line, the program as a whole is rejected.
 - A code block without `// error` MUST be accepted. If it has a `main` function, `// prints: …` shows the output of the line: everything after `prints: ` up to the end of the line. If the line is executed several times or prints several lines, the lines of output are separated by ` | `. `// panics` marks the line that panics. Warnings are permitted.
@@ -43,3 +45,4 @@ The files are named after the chapters:
 | 5 | [05-expressions.md](05-expressions.md) |
 | 6 | [06-statements.md](06-statements.md) |
 | 7 | [07-declarations.md](07-declarations.md) |
+| 8 | [08-java-interop.md](08-java-interop.md) (8.1 only) |

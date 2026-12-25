@@ -3,7 +3,8 @@
 For each case (a level-3 heading), the script checks that:
 - the name is lowercase words joined by hyphens, and unique in its file
 - the first line after the heading begins with "Section: [" and links to the chapter
-- the case has exactly one code block, marked kotlin
+- the case has exactly one code block marked kotlin, and before it only blocks
+  marked java, each beginning with "// file: "
 - a block with "// error" has no "// prints:" and no "// panics"
 - "// prints:" appears only in a block with "fun main", and is written exactly so
 - a block has at most one "// panics"
@@ -68,23 +69,26 @@ def check_file(f):
             report(f, name, 'the first line must begin with "Section: ["')
         elif f'(../0{chapter}-' not in text[0] and f'(../{chapter}-' not in text[0]:
             report(f, name, f'the Section line does not link to chapter {chapter}')
-        blocks, block, opened = [], None, 0
+        blocks, block, kind = [], None, None
         for l in body:
             if l.startswith('```'):
                 if block is None:
-                    opened += 1
-                    if l != '```kotlin':
-                        report(f, name, 'the code block must be marked kotlin')
+                    kind = l[3:]
                     block = []
                 else:
-                    blocks.append(block)
+                    blocks.append((kind, block))
                     block = None
             elif block is not None:
                 block.append(l)
-        if opened != 1 or len(blocks) != 1:
-            report(f, name, 'a case must have exactly one code block')
+        kinds = [k for k, _ in blocks]
+        if block is not None or kinds.count('kotlin') != 1 or kinds[-1] != 'kotlin' \
+                or any(k not in ('kotlin', 'java') for k in kinds):
+            report(f, name, 'a case must have one block marked kotlin, after any blocks marked java')
             continue
-        code = blocks[0]
+        for k, b in blocks:
+            if k == 'java' and (not b or not b[0].startswith('// file: ')):
+                report(f, name, 'a java block must begin with "// file: "')
+        code = blocks[-1][1]
         joined = '\n'.join(code)
         has_error = any(re.search(r'//\s*error\b', l) for l in code)
         prints = [l for l in code if re.search(r'//\s*prints\b', l)]
