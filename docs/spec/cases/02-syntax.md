@@ -282,6 +282,14 @@ Section: [2.5](../02-syntax.md#25-types), and [3.6](../03-types.md#36-function-t
 val f: (Int) = { it }                  // error: "(Int)" is a parenthesized type, not a function type
 ```
 
+### double-question-mark
+
+Section: [2.5](../02-syntax.md#25-types).
+
+```kotlin
+val a: String?? = null                 // error: not in the grammar
+```
+
 ## 2.6 Statements and expressions
 
 ### scope-with-run

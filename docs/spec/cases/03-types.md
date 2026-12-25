@@ -195,14 +195,6 @@ fun main() {
 }
 ```
 
-### double-question-mark
-
-Section: [2.5](../02-syntax.md#25-types).
-
-```kotlin
-val a: String?? = null                 // error: not in the grammar
-```
-
 ### member-of-nullable-type
 
 Section: [3.3](../03-types.md#33-nullable-types), rule 4.
