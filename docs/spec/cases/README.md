@@ -14,6 +14,24 @@ Each case is a level-3 heading with a name, a line `Section:` that links to the 
 
 A case only uses constructs that are part of the language. A case that needs an undecided rule is not written until the rule is decided.
 
+## Rules covered
+
+From chapter 8 on, each case file ends with the section `## Rules covered`, which is written before the cases. It lists every rule of the chapter: each sentence with MUST, MUST NOT, or SHOULD, each numbered rule, and each row of a table that states a rule. Each row of the table names the cases that check the rule, or says why there are none:
+
+| Rule | Cases |
+| --- | --- |
+| 8.1 rule 2: a short statement of the rule | `case-name`, `other-case` |
+| 8.1 rule 3: a short statement of the rule | not checked: needs two modules |
+
+Every case of the file is listed in at least one row. A rule is listed as not checked only if no single program can check it, for example because it needs several files or modules, or because it is a warning, which a case cannot require.
+
+## Checks
+
+Run these from `docs/` after changing a case file:
+
+- `python3 spec/tools/check_cases.py` checks the format above: the names, the `Section:` lines, the comments, and the table of rules covered
+- `python3 spec/tools/check_links.py` checks the links
+
 The files are named after the chapters:
 
 | Chapter | Cases |
