@@ -123,6 +123,34 @@ fun f(s: String?): Int {
 }                                      // error: the end can be reached
 ```
 
+### safe-call-assignment-does-not-end-the-path
+
+Section: [6.1.2](../06-statements.md#612-reachability), rule 6. The right side is not evaluated if `n` is `null`.
+
+```kotlin
+class Node(var v: Int)
+
+fun f(n: Node?): Int {
+    n?.v = panic("never")
+}                                      // error: the end can be reached
+```
+
+### do-while-whose-body-always-returns
+
+Section: [6.1.2](../06-statements.md#612-reachability), rule 4. The condition cannot be reached, so neither can the point after the loop. An implementation should warn about the condition.
+
+```kotlin
+fun size(xs: List<Int>): Int {
+    do {
+        return xs.size
+    } while xs.size > 0
+}
+
+fun main() {
+    println(size(listOf(1, 2)))        // prints: 2
+}
+```
+
 ### unreachable-statement
 
 Section: [6.1.2](../06-statements.md#612-reachability). An implementation should warn.
@@ -569,6 +597,8 @@ fun none(): C? = null
 fun main() {
     val c = C()
     g()
+    val h = { 1 }
+    h()
     c.f()
     none()?.f()
     C()
@@ -651,6 +681,23 @@ fun main() {
     val xs = mutableListOf(1)
     xs.add(2)                          // the Boolean result is discarded
     println(xs)                        // prints: [1, 2]
+}
+```
+
+### last-expression-of-a-unit-lambda
+
+Section: [6.3.1](../06-statements.md#631-permitted-expressions), and [6.3.2](../06-statements.md#632-unused-results). The last expression of a lambda for which the return type `Unit` is expected is an expression statement.
+
+```kotlin
+inline fun each(xs: List<Int>, f: (Int) -> Unit) {
+    for x in xs { f(x) }
+}
+
+fun save(x: Int): Result<Unit, String> = Ok(Unit)
+
+fun f(xs: List<Int>) {
+    val g: () -> Unit = { 1 }          // error: 1 has no effect
+    each(xs) { save(it) }              // error: the lambda discards a Result
 }
 ```
 
@@ -797,6 +844,21 @@ Section: [6.4.1](../06-statements.md#641-targets), rule 3. Plain assignment does
 fun f() {
     val m = MutableMap<String, List<Int>>()
     m["a"] = listOf(1)
+}
+```
+
+### compound-assignment-to-a-map-without-a-zero-value
+
+Section: [6.4.4](../06-statements.md#644-compound-assignment), step 2. A type parameter has no zero value, even if it has a bound ([3.9](../03-types.md#39-zero-values)).
+
+```kotlin
+interface Addable<T> {
+    operator fun plus(o: T): T
+}
+
+fun <T : Addable<T>> add(m: MutableMap<String, T>, k: String, v: T) {
+    m[k] = v                           // OK
+    m[k] += v                          // error: T has no zero value
 }
 ```
 
@@ -1132,8 +1194,12 @@ fun f() {
     break                              // error: no loop
 }
 
+inline fun each(xs: List<Int>, f: (Int) -> Unit) {
+    for x in xs { f(x) }
+}
+
 fun g(xs: List<Int>) {
-    xs.forEach lit@{
+    each(xs) lit@{
         if it == 0 { break@lit }       // error: lit is not a loop
     }
     for x in xs {
