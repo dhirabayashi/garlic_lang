@@ -1243,6 +1243,16 @@ class C(flag: Boolean) {
         a = 3                          // error: a val can be assigned only during construction
     }
 }
+
+class D(other: D?) {
+    val a: Int
+    init {
+        a = 1
+        if other != null {
+            other.a = 2                // error: only through the simple name or this
+        }
+    }
+}
 ```
 
 ### invalid-supertypes
@@ -1258,9 +1268,29 @@ class A : P(1), Q()                    // error: two superclasses
 class B : P                            // error: the superclass needs arguments
 class C : String()                     // error: a built-in type is final
 class D : I, I                         // error: I is written twice
+class G : Ok<Int>(1)                   // error: Ok is final
 interface J : Q()                      // error: an interface can only have interfaces as supertypes
 open class E : F()                     // error: a cycle
 open class F : E()                     // error: a cycle
+```
+
+### same-interface-through-two-supertypes
+
+Section: [7.7.4](../07-declarations.md#774-supertypes), rule 3. `Base` is inherited twice, with the same type arguments.
+
+```kotlin
+interface Base<T> {
+    fun id(x: T): T = x
+}
+
+interface Left : Base<Int>
+interface Right : Base<Int>
+
+class Both : Left, Right
+
+fun main() {
+    println(Both().id(3))              // prints: 3
+}
 ```
 
 ### same-interface-with-different-type-arguments
@@ -1316,6 +1346,7 @@ open class A {
     open var v: Int = 0
     open val w: Any = 0
     open val u: Int = 0
+    open var t: Int = 0
 }
 
 class B : A() {
@@ -1325,6 +1356,7 @@ class B : A() {
     override val v: Int = 1            // error: a val cannot override a var
     override var w: Int = 1            // error: a var must have the type of the overridden val
     override val u: String = ""        // error: String is not a subtype of Int
+    override var t: Any = 0            // error: a var must have the type of the overridden var
 }
 ```
 
@@ -1735,7 +1767,16 @@ enum class F {
     X;
     val ordinal: Int = 0               // error: the name ordinal is reserved
     override fun equals(other: Any?): Boolean = true   // error: equals cannot be overridden
+    override fun hashCode(): Int32 = 0                 // error: hashCode cannot be overridden
+    override fun compareTo(other: F): Int32 = 0        // error: compareTo cannot be overridden
 }
+
+enum class H {
+    X;
+    fun name(): String = ""            // error: the name name is reserved
+}
+
+enum class K protected constructor() { X }   // error: the constructor of an enum class is private
 
 enum class G(val n: Int) { X }         // error: X needs an argument
 ```
@@ -1744,12 +1785,12 @@ enum class G(val n: Int) { X }         // error: X needs an argument
 
 ### annotations
 
-Section: [7.11](../07-declarations.md#711-annotations). `java.lang.Deprecated` and `java.lang.SuppressWarnings` are imported by default. One positional argument gives the array element `value`.
+Section: [7.11](../07-declarations.md#711-annotations). `java.lang.SuppressWarnings` is imported by default. One positional argument gives the array element `value`. `Deprecated` is written with its qualified name, so that the case does not depend on whether the standard library has an annotation with that name.
 
 ```kotlin
 const val UNUSED = "unused"
 
-@Deprecated
+@java.lang.Deprecated
 fun old() { }
 
 @java.lang.Deprecated(since = "1.0", forRemoval = false)
@@ -1779,7 +1820,7 @@ fun a() { }
 @SuppressWarnings(name())              // error: not a constant expression
 fun b() { }
 
-@Deprecated @Deprecated                // error: Deprecated is not repeatable
+@java.lang.Deprecated @java.lang.Deprecated    // error: Deprecated is not repeatable
 fun c() { }
 ```
 
