@@ -57,8 +57,9 @@ Rule 5 does not apply to the following positions, which are non-null unless rule
 - a supertype of a Java class, and the type arguments in it at any depth. `java.util.ArrayList<E>` has the supertype `java.util.List<E>`, and a Java enum class `Level` has the supertype `Enum<Level>`
 - the type arguments in the bounds of a type parameter, at any depth. The bound itself follows rule 5: the bound `Comparable<T>` of `<T extends Comparable<T>>` is `Comparable<T>?`
 - the type argument of `java.lang.Class`. A parameter `Class<T> c` has the type `Class<T>?`, so that `String::class`, of type `Class<String>` ([5.14.7](05-expressions.md#5147-class-literals)), can be passed to it
+- a type argument `A` for which `A?` would not satisfy the bounds of the corresponding type parameter, after `A?` is substituted for the type parameter in them. `EnumSet.noneOf` returns `java.util.EnumSet<E>?`, because `E?` does not satisfy the bound `Enum<E?>?`: the bound of `E` is `Enum<E>`, and the type argument of `Enum` is invariant. Likewise, a type argument for a type parameter that null-marked code declares with a non-null bound remains non-null
 
-Otherwise an `ArrayList<String>` would not be a `List<String>`, a Java enum class would not satisfy the bound `Enum<E>`, and `String` would not satisfy the bound `Comparable<T>`. The values that are read through the members are still nullable, by the types of the members.
+Otherwise an `ArrayList<String>` would not be a `List<String>`, a Java enum class would not satisfy the bound `Enum<E>`, `String` would not satisfy the bound `Comparable<T>`, and some types, such as `EnumSet<E?>`, would not satisfy their own bounds. The values that are read through the members are still nullable, by the types of the members.
 
 The element type of an array whose Java element type is a boxed class is always nullable, whatever rules 1 to 4 give: `Integer[]` is `Array<Int32?>`, which is represented as `Integer[]`. `Array<Int32>` would be `int[]` ([3.4.1](03-types.md#341-representation)).
 
