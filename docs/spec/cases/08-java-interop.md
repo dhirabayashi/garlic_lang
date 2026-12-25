@@ -482,6 +482,49 @@ fun main() {
 }
 ```
 
+### type-arguments-that-would-break-bounds
+
+Section: [8.1.3](../08-java-interop.md#813-nullness). A type argument is not made nullable if the nullable type would not satisfy the bound. `EnumSet.noneOf` returns `java.util.EnumSet<Level>?`, and `Box<String>` remains `Box<String>?`, because `T` is non-null in null-marked code.
+
+```java
+// file: p/Level.java
+package p;
+
+public enum Level { LOW, HIGH }
+```
+
+```java
+// file: p/Box.java
+package p;
+
+import org.jspecify.annotations.NullMarked;
+
+@NullMarked
+public class Box<T> { }
+```
+
+```java
+// file: p/User.java
+package p;
+
+public class User {
+    public static Box<String> box() { return new Box<>(); }
+}
+```
+
+```kotlin
+import p.Box
+import p.Level
+import p.User
+
+fun main() {
+    val s: java.util.EnumSet<Level>? = java.util.EnumSet.noneOf(Level::class)
+    val b: Box<String>? = User.box()
+    println(s?.size())                 // prints: 0
+    println(b == null)                 // prints: false
+}
+```
+
 ### arrays-of-boxed-classes
 
 Section: [8.1.3](../08-java-interop.md#813-nullness). In null-marked code, the elements of `Integer[]` are still nullable, because `Array<Int32>` would be `int[]`.
@@ -1284,6 +1327,7 @@ fun f() {
 | 8.1.3 rule 4: null-marked code | `null-marked-class` |
 | 8.1.3 rule 5: otherwise nullable, including type arguments and array elements | `unannotated-types-are-nullable`, `java-list-is-not-a-list`, `arrays`, `type-variables`, `use-of-a-type-variable-is-nullable` |
 | 8.1.3: supertypes, the type arguments in them and in bounds, and the type argument of `Class` are not made nullable | `wildcards-and-supertypes`, `bounds-of-java-type-parameters`, `supertypes-enums-and-class-literals` |
+| 8.1.3: a type argument is not made nullable if that would break the bound | `type-arguments-that-would-break-bounds` |
 | 8.1.3: the elements of arrays of boxed classes are always nullable | `arrays-of-boxed-classes`, `arrays-of-boxed-classes-are-not-primitive-arrays` |
 | 8.1.3: `?` is `*`, with the bound of the type parameter | `wildcards-and-supertypes` |
 | 8.1.4: the packages and names of nullness annotations | `nullness-annotations`, `annotations-from-other-packages` |
