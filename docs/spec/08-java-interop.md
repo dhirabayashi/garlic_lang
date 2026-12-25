@@ -51,7 +51,9 @@ A *position* of a type is the type itself, or a type that occurs in it at any de
 4. **Null-marked code.** If the declaration is in null-marked code ([8.1.6](#816-null-marked-code)), the position is as specified there.
 5. **Otherwise** the position is nullable. A type `U` becomes `U?`, and a use of a type variable `T` becomes `T?`.
 
-Rule 5 applies to every position, including type arguments and array elements, unlike in Kotlin, which uses platform types instead. A Java method `java.util.List<String> names()` without annotations returns a `java.util.List<String?>?`, and a parameter `String[] args` has the type `Array<out String?>?`. A primitive type is never affected: `int[]` becomes `Array<Int32>?`.
+In the supertypes of a Java class and in the bounds of type parameters, a use of a type variable inside a type argument, at any depth, is the type parameter itself, and is not made nullable by rule 5. `java.util.ArrayList<E>` therefore has the supertype `java.util.List<E>`, and the bound `Comparable<T>` of `<T extends Comparable<T>>` is `Comparable<T>?`. Otherwise an `ArrayList<String>` would not be a `List<String>`, and `String` would not satisfy that bound. The values that are read through the members are still nullable, by the types of the members.
+
+Rule 5 otherwise applies to every position, including type arguments and array elements, unlike in Kotlin, which uses platform types instead. A Java method `java.util.List<String> names()` without annotations returns a `java.util.List<String?>?`, and a parameter `String[] args` has the type `Array<out String?>?`. A primitive type is never affected: `int[]` becomes `Array<Int32>?`.
 
 A wildcard `?` is mapped to `*`, which is not a position and is never nullable itself. Its bound is the bound of the corresponding type parameter ([3.8.3](03-types.md#383-projections)), which is a position of the declaration of that type parameter.
 
@@ -85,7 +87,7 @@ An implementation MAY recognize other annotations, for example from its configur
 
 Rules:
 
-1. The position of an annotation is the position at which Java places it ([JLS 9.7.4](https://docs.oracle.com/javase/specs/jls/se25/html/jls-9.html#jls-9.7.4)), as recorded in the class file. An annotation that can be applied to type uses therefore applies to the type that follows it: `@Nullable String[] f()` makes the elements nullable, and `String @Nullable [] f()` the array. An annotation that can be applied only to declarations, such as a method, a field, or a parameter, applies to the type of that declaration as a whole.
+1. The position of an annotation is the position at which Java places it ([JLS 9.7.4](https://docs.oracle.com/javase/specs/jls/se25/html/jls-9.html#jls-9.7.4)), as recorded in the class file. Annotations whose retention is `CLASS`, such as those of JetBrains, are read as well as those whose retention is `RUNTIME`. An annotation that can be applied to type uses therefore applies to the type that follows it: `@Nullable String[] f()` makes the elements nullable, and `String @Nullable [] f()` the array. An annotation that can be applied only to declarations, such as a method, a field, or a parameter, applies to the type of that declaration as a whole.
 2. Annotations that set a default for a scope, such as the JSR-305 annotations `@ParametersAreNonnullByDefault` and those declared with `@TypeQualifierDefault`, have no effect. The positions in their scope remain nullable. Kotlin reports warnings for them by default.
 3. A nullness annotation on a primitive type has no effect, and an implementation SHOULD warn about a nullable annotation there.
 
