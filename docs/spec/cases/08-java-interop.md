@@ -2,7 +2,7 @@
 
 These cases check the rules of [chapter 8](../08-java-interop.md). Each case is also checked against the other chapters, so that a case that is accepted is a valid program. See [README.md](README.md) for the format, including the Java files of a case.
 
-The cases call methods and constructors of Java classes, which 8.2 is to specify. They use only calls whose meaning does not depend on 8.2: a call of a method or constructor that is not overloaded, or whose overloads differ in the number of parameters, with arguments that are assignable to the parameter types given by 8.1. No case depends on chapter 9.
+No case depends on 8.3, 8.4, or chapter 9, except that a panic ends the program.
 
 ## 8.1 Java types in Garlic
 
@@ -1298,6 +1298,1214 @@ fun f() {
 }
 ```
 
+## 8.2 Java members in Garlic
+
+### static-and-instance-members
+
+Section: [8.2.1](../08-java-interop.md#821-access), rule 1. A static method is inherited by a subclass.
+
+```java
+// file: p/Base.java
+package p;
+
+public class Base {
+    public static int twice(int n) { return n * 2; }
+    public int id() { return 7; }
+}
+```
+
+```java
+// file: p/Sub.java
+package p;
+
+public class Sub extends Base { }
+```
+
+```kotlin
+import p.Sub
+
+fun main() {
+    println(Sub.twice(4))              // prints: 8
+    println(Sub().id())                // prints: 7
+}
+```
+
+### static-members-need-the-class-name
+
+Section: [8.2.1](../08-java-interop.md#821-access), rule 1. The static method of an interface is not inherited.
+
+```java
+// file: p/Base.java
+package p;
+
+public class Base {
+    public static int twice(int n) { return n * 2; }
+    public int id() { return 7; }
+}
+```
+
+```java
+// file: p/Sub.java
+package p;
+
+public class Sub extends Base { }
+```
+
+```java
+// file: p/Maker.java
+package p;
+
+public interface Maker {
+    static int make() { return 1; }
+}
+```
+
+```java
+// file: p/Impl.java
+package p;
+
+public class Impl implements Maker { }
+```
+
+```kotlin
+import p.Impl
+import p.Sub
+
+fun f() {
+    Sub().twice(4)                     // error: twice is static
+    Sub.id()                           // error: id is an instance member
+    Impl.make()                        // error: not inherited from the interface
+    p.Maker.make()                     // OK
+}
+```
+
+### visibility-in-the-same-package
+
+Section: [8.2.1](../08-java-interop.md#821-access), rule 2. The Garlic file is in the package of the Java class.
+
+```java
+// file: p/Vis.java
+package p;
+
+public class Vis {
+    public int a() { return 1; }
+    protected int b() { return 2; }
+    int c() { return 3; }
+    private int d() { return 4; }
+}
+```
+
+```kotlin
+package p
+
+fun main() {
+    val v = Vis()
+    println(v.a())                     // prints: 1
+    println(v.b())                     // prints: 2
+    println(v.c())                     // prints: 3
+}
+```
+
+### private-java-members
+
+Section: [8.2.1](../08-java-interop.md#821-access), rule 2.
+
+```java
+// file: p/Vis.java
+package p;
+
+public class Vis {
+    public int a() { return 1; }
+    protected int b() { return 2; }
+    int c() { return 3; }
+    private int d() { return 4; }
+}
+```
+
+```kotlin
+package p
+
+fun f(v: Vis) {
+    v.d()                              // error: d is private
+}
+```
+
+### visibility-in-another-package
+
+Section: [8.2.1](../08-java-interop.md#821-access), rule 2.
+
+```java
+// file: p/Vis.java
+package p;
+
+public class Vis {
+    public int a() { return 1; }
+    protected int b() { return 2; }
+    int c() { return 3; }
+    private int d() { return 4; }
+}
+```
+
+```kotlin
+import p.Vis
+
+fun f(v: Vis) {
+    v.a()                              // OK
+    v.b()                              // error: b is protected
+    v.c()                              // error: c is visible only in its package
+}
+```
+
+### java-class
+
+Section: [8.2.1](../08-java-interop.md#821-access), rule 3.
+
+```kotlin
+fun main() {
+    val s = "a"
+    println(s.javaClass)               // prints: class java.lang.String
+    println(s.javaClass == s::class)   // prints: true
+}
+```
+
+### members-of-object
+
+Section: [8.2.1](../08-java-interop.md#821-access), rule 3.
+
+```kotlin
+fun f(t: Thread) {
+    t.getClass()                       // error: use t.javaClass
+    t.wait()                           // error: not available
+    t.notifyAll()                      // error: not available
+    println(t.hashCode())              // OK: a member of Any
+}
+```
+
+### static-members-of-mapped-classes
+
+Section: [8.2.1](../08-java-interop.md#821-access), rule 4.
+
+```kotlin
+fun main() {
+    println(java.lang.Integer.bitCount(5))    // prints: 2
+    println(Integer.MAX_VALUE)                // prints: 2147483647
+}
+```
+
+### java-enum-class
+
+Section: [8.2.1](../08-java-interop.md#821-access), rule 5, and [8.1.3](../08-java-interop.md#813-nullness). The `when` is exhaustive, and an entry is not nullable.
+
+```java
+// file: p/Level.java
+package p;
+
+public enum Level { LOW, HIGH }
+```
+
+```kotlin
+import p.Level
+
+fun text(x: Level): String = when x {
+    Level.LOW -> "low"
+    Level.HIGH -> "high"
+}
+
+fun main() {
+    val x: Level = Level.HIGH
+    println(text(x))                   // prints: high
+    println(x.name)                    // prints: HIGH
+    val i: Int = x.ordinal
+    println(i)                         // prints: 1
+    println(Level.entries.size)        // prints: 2
+    println(Level.valueOf("LOW"))      // prints: LOW
+    println(Level.valueOf("MID"))      // prints: null
+}
+```
+
+### java-enum-methods-are-replaced
+
+Section: [8.2.1](../08-java-interop.md#821-access), rule 5.
+
+```java
+// file: p/Level.java
+package p;
+
+public enum Level { LOW, HIGH }
+```
+
+```kotlin
+import p.Level
+
+fun f(x: Level) {
+    x.name()                           // error: name is a property
+    Level.values()                     // error: use Level.entries
+    val y: Level = Level.valueOf("LOW")    // error: the result is nullable
+}
+```
+
+### java-sealed-interface
+
+Section: [8.2.1](../08-java-interop.md#821-access), rule 6.
+
+```java
+// file: p/Shape.java
+package p;
+
+public sealed interface Shape {
+    record Dot() implements Shape { }
+    record Line(int length) implements Shape { }
+}
+```
+
+```kotlin
+import p.Shape
+
+fun size(s: Shape): Int32 = when s {
+    is Shape.Dot -> 0
+    is Shape.Line -> s.length
+}
+
+fun main() {
+    println(size(Shape.Dot()))         // prints: 0
+    println(size(Shape.Line(3)))       // prints: 3
+}
+```
+
+### java-sealed-class-that-is-not-abstract
+
+Section: [8.2.1](../08-java-interop.md#821-access), rule 6. A `Node` need not be a `Leaf`.
+
+```java
+// file: p/Node.java
+package p;
+
+public sealed class Node permits Leaf { }
+```
+
+```java
+// file: p/Leaf.java
+package p;
+
+public final class Leaf extends Node { }
+```
+
+```kotlin
+import p.Leaf
+import p.Node
+
+fun f(n: Node): Int {
+    return when n {                    // error: not exhaustive
+        is Leaf -> 1
+    }
+}
+```
+
+### java-fields
+
+Section: [8.2.2](../08-java-interop.md#822-fields).
+
+```java
+// file: p/Fields.java
+package p;
+
+public class Fields {
+    public int count = 1;
+    public final String label = "x";
+    public static int total = 10;
+    public static final int LIMIT = 3;
+    public static final String TAG = "t";
+    public static final Object KEY = "k";
+}
+```
+
+```kotlin
+import p.Fields
+
+fun main() {
+    val f = Fields()
+    f.count = 5
+    f.count += 1
+    println(f.count)                   // prints: 6
+    println(f.label?.length)           // prints: 1
+    Fields.total++
+    println(Fields.total)              // prints: 11
+}
+```
+
+### final-fields-and-smart-casts
+
+Section: [8.2.2](../08-java-interop.md#822-fields).
+
+```java
+// file: p/Fields.java
+package p;
+
+public class Fields {
+    public int count = 1;
+    public final String label = "x";
+    public static int total = 10;
+    public static final int LIMIT = 3;
+    public static final String TAG = "t";
+    public static final Object KEY = "k";
+}
+```
+
+```kotlin
+import p.Fields
+
+fun f(x: Fields) {
+    x.label = "y"                      // error: the field is final
+    if x.label != null {
+        println(x.label.length)        // error: a field is not stable
+    }
+    if val s = x.label; s != null {
+        println(s.length)              // OK
+    }
+}
+```
+
+### java-constants
+
+Section: [8.2.2](../08-java-interop.md#822-fields), and [8.1.3](../08-java-interop.md#813-nullness). The type of `TAG` is `String`, not `String?`.
+
+```java
+// file: p/Fields.java
+package p;
+
+public class Fields {
+    public int count = 1;
+    public final String label = "x";
+    public static int total = 10;
+    public static final int LIMIT = 3;
+    public static final String TAG = "t";
+    public static final Object KEY = "k";
+}
+```
+
+```kotlin
+import p.Fields
+
+const val DOUBLE_LIMIT: Int32 = Fields.LIMIT * 2
+const val TAG_2 = Fields.TAG + "2"
+
+fun main() {
+    val t: String = Fields.TAG
+    println(DOUBLE_LIMIT)              // prints: 6
+    println(TAG_2)                     // prints: t2
+    println(t)                         // prints: t
+}
+```
+
+### final-field-that-is-not-a-constant
+
+Section: [8.2.2](../08-java-interop.md#822-fields), and [8.1.3](../08-java-interop.md#813-nullness).
+
+```java
+// file: p/Fields.java
+package p;
+
+public class Fields {
+    public int count = 1;
+    public final String label = "x";
+    public static int total = 10;
+    public static final int LIMIT = 3;
+    public static final String TAG = "t";
+    public static final Object KEY = "k";
+}
+```
+
+```kotlin
+import p.Fields
+
+const val T: Int32 = Fields.total      // error: total is not a constant
+
+fun f() {
+    val k: Any = Fields.KEY            // error: KEY is an Any?
+}
+```
+
+### java-overloads
+
+Section: [8.2.3](../08-java-interop.md#823-methods-and-constructors), rule 1.
+
+```java
+// file: p/Over.java
+package p;
+
+public class Over {
+    public static String f(int x) { return "int"; }
+    public static String f(long x) { return "long"; }
+    public static String f(Object x) { return "Object"; }
+    public static int count(String... xs) { return xs.length; }
+}
+```
+
+```kotlin
+import p.Over
+
+fun main() {
+    val i: Int32 = 1
+    println(Over.f(1))                 // prints: long
+    println(Over.f(i))                 // prints: int
+    println(Over.f("a"))               // prints: Object
+}
+```
+
+### constructor-calls-are-not-nullable
+
+Section: [8.2.3](../08-java-interop.md#823-methods-and-constructors), rule 1.
+
+```kotlin
+fun main() {
+    val sb: StringBuilder = StringBuilder("a")
+    sb.append("b")
+    println(sb)                        // prints: ab
+}
+```
+
+### java-varargs
+
+Section: [8.2.3](../08-java-interop.md#823-methods-and-constructors), rule 2. The elements are `String?`.
+
+```java
+// file: p/Over.java
+package p;
+
+public class Over {
+    public static String f(int x) { return "int"; }
+    public static String f(long x) { return "long"; }
+    public static String f(Object x) { return "Object"; }
+    public static int count(String... xs) { return xs.length; }
+}
+```
+
+```kotlin
+import p.Over
+
+fun main() {
+    val xs: Array<String> = arrayOf("a", "b")
+    println(Over.count())              // prints: 0
+    println(Over.count("a", null))     // prints: 2
+    println(Over.count(*xs, "c"))      // prints: 3
+}
+```
+
+### java-varargs-need-a-spread
+
+Section: [8.2.3](../08-java-interop.md#823-methods-and-constructors), rules 2 and 3.
+
+```java
+// file: p/Over.java
+package p;
+
+public class Over {
+    public static String f(int x) { return "int"; }
+    public static String f(long x) { return "long"; }
+    public static String f(Object x) { return "Object"; }
+    public static int count(String... xs) { return xs.length; }
+}
+```
+
+```kotlin
+import p.Over
+
+fun f(xs: Array<String>) {
+    Over.count(xs)                     // error: an array is passed as *xs
+    Over.f(x = 1)                      // error: Java arguments cannot be named
+}
+```
+
+### java-methods-as-operators
+
+Section: [8.2.3](../08-java-interop.md#823-methods-and-constructors), rule 4, and [8.1.3](../08-java-interop.md#813-nullness) for `iterator()`.
+
+```kotlin
+fun main() {
+    val xs = java.util.ArrayList<String>()
+    xs.add("a")
+    xs.add("b")
+    xs[0] = "c"
+    println(xs[0])                     // prints: c
+    println("b" in xs)                 // prints: true
+    for x in xs {
+        println(x?.length)             // prints: 1 | 1
+    }
+}
+```
+
+### java-operator-by-name
+
+Section: [8.2.3](../08-java-interop.md#823-methods-and-constructors), rule 4.
+
+```java
+// file: p/Vec.java
+package p;
+
+public class Vec {
+    public final int x;
+    public Vec(int x) { this.x = x; }
+    public Vec plus(Vec o) { return new Vec(x + o.x); }
+    public int contains(int n) { return 0; }
+}
+```
+
+```kotlin
+import p.Vec
+
+fun main() {
+    val v = Vec(1) + Vec(2)
+    println(v?.x)                      // prints: 3
+}
+```
+
+### java-methods-that-are-not-operators
+
+Section: [8.2.3](../08-java-interop.md#823-methods-and-constructors), rules 4 and 5.
+
+```java
+// file: p/Vec.java
+package p;
+
+public class Vec {
+    public final int x;
+    public Vec(int x) { this.x = x; }
+    public Vec plus(Vec o) { return new Vec(x + o.x); }
+    public int contains(int n) { return 0; }
+}
+```
+
+```kotlin
+import p.Vec
+
+fun f(a: Vec, b: Vec, xs: java.util.List<String>, i: Int) {
+    println(1 in a)                    // error: contains does not return a boolean
+    println(a plus b)                  // error: Java methods are not infix
+    println(xs[i])                     // error: the index is an Int32
+    println(xs[i.toInt32()])           // OK
+}
+```
+
+### getters-and-setters
+
+Section: [8.2.4](../08-java-interop.md#824-getters-and-setters), rules 1 to 4.
+
+```java
+// file: p/User.java
+package p;
+
+public class User {
+    private String name = "none";
+    private boolean active;
+    public String getName() { return name; }
+    public void setName(String name) { this.name = name; }
+    public boolean isActive() { return active; }
+    public User setActive(boolean active) { this.active = active; return this; }
+    public String getURL() { return "u"; }
+    public String getURLName() { return "n"; }
+    public static int getCount() { return 1; }
+    public String getPart(int i) { return "p"; }
+    public String getaway() { return "g"; }
+    public String get1() { return "1"; }
+    public void getNothing() { }
+    public void setOnly(int x) { }
+}
+```
+
+```kotlin
+import p.User
+
+fun main() {
+    val u = User()
+    u.name = "Ann"
+    println(u.name)                    // prints: Ann
+    println(u.getName())               // prints: Ann
+    println(u.isActive)                // prints: false
+    u.isActive = true
+    println(u.isActive)                // prints: true
+    println(u.url)                     // prints: u
+    println(u.urlName)                 // prints: n
+}
+```
+
+### methods-that-are-not-getters
+
+Section: [8.2.4](../08-java-interop.md#824-getters-and-setters), rules 1, 2, 4, and 6.
+
+```java
+// file: p/User.java
+package p;
+
+public class User {
+    private String name = "none";
+    private boolean active;
+    public String getName() { return name; }
+    public void setName(String name) { this.name = name; }
+    public boolean isActive() { return active; }
+    public User setActive(boolean active) { this.active = active; return this; }
+    public String getURL() { return "u"; }
+    public String getURLName() { return "n"; }
+    public static int getCount() { return 1; }
+    public String getPart(int i) { return "p"; }
+    public String getaway() { return "g"; }
+    public String get1() { return "1"; }
+    public void getNothing() { }
+    public void setOnly(int x) { }
+}
+```
+
+```kotlin
+import p.User
+
+fun f(u: User) {
+    u.url = "x"                        // error: there is no setter
+    println(User.count)                // error: getCount is static
+    println(u.part)                    // error: getPart has a parameter
+    println(u.away)                    // error: getaway is not a getter
+    println(u.`1`)                     // error: 1 is not an identifier
+    println(u.nothing)                 // error: getNothing returns void
+    u.only = 1                         // error: there is no getter
+}
+```
+
+### setter-that-accepts-more
+
+Section: [8.2.4](../08-java-interop.md#824-getters-and-setters), rule 4. The property `b` is a `String`, and its setter accepts a `String?`.
+
+```java
+// file: p/Conf.java
+package p;
+
+import org.jetbrains.annotations.NotNull;
+
+public class Conf {
+    private String a = "a", b = "b";
+    public String getA() { return a; }
+    public void setA(@NotNull String a) { this.a = a; }
+    public @NotNull String getB() { return b; }
+    public void setB(String b) { this.b = b; }
+}
+```
+
+```kotlin
+import p.Conf
+
+fun main() {
+    val c = Conf()
+    c.b = "x"
+    val s: String = c.b
+    println(s)                         // prints: x
+    c.setA("y")
+    println(c.a)                       // prints: y
+}
+```
+
+### setter-that-accepts-less
+
+Section: [8.2.4](../08-java-interop.md#824-getters-and-setters), rule 4.
+
+```java
+// file: p/Conf.java
+package p;
+
+import org.jetbrains.annotations.NotNull;
+
+public class Conf {
+    private String a = "a", b = "b";
+    public String getA() { return a; }
+    public void setA(@NotNull String a) { this.a = a; }
+    public @NotNull String getB() { return b; }
+    public void setB(String b) { this.b = b; }
+}
+```
+
+```kotlin
+import p.Conf
+
+fun f(c: Conf) {
+    c.a = "x"                          // error: a is a val, because setA requires a String
+    c.b = null                         // error: b is a String
+}
+```
+
+### record-components
+
+Section: [8.2.4](../08-java-interop.md#824-getters-and-setters), rule 5.
+
+```java
+// file: p/Point.java
+package p;
+
+public record Point(int x, int y) { }
+```
+
+```kotlin
+import p.Point
+
+fun main() {
+    val q = Point(1, 2)
+    println(q.x)                       // prints: 1
+    println(q.y())                     // prints: 2
+}
+```
+
+### getters-with-the-same-name
+
+Section: [8.2.4](../08-java-interop.md#824-getters-and-setters), rule 6.
+
+```java
+// file: p/Twice.java
+package p;
+
+public class Twice {
+    public int getUrl() { return 1; }
+    public int getURL() { return 2; }
+}
+```
+
+```kotlin
+import p.Twice
+
+fun f(t: Twice) {
+    println(t.url)                     // error: getUrl or getURL
+    println(t.getUrl())                // OK
+}
+```
+
+### field-before-getter
+
+Section: [8.2.4](../08-java-interop.md#824-getters-and-setters), rule 7.
+
+```java
+// file: p/Both.java
+package p;
+
+public class Both {
+    public int size = 1;
+    public int getSize() { return 2; }
+}
+```
+
+```kotlin
+import p.Both
+
+fun main() {
+    println(Both().size)               // prints: 1
+    println(Both().getSize())          // prints: 2
+}
+```
+
+### synthetic-properties-are-not-stable
+
+Section: [8.2.4](../08-java-interop.md#824-getters-and-setters), rule 8.
+
+```java
+// file: p/User.java
+package p;
+
+public class User {
+    private String name = "none";
+    private boolean active;
+    public String getName() { return name; }
+    public void setName(String name) { this.name = name; }
+    public boolean isActive() { return active; }
+    public User setActive(boolean active) { this.active = active; return this; }
+    public String getURL() { return "u"; }
+    public String getURLName() { return "n"; }
+    public static int getCount() { return 1; }
+    public String getPart(int i) { return "p"; }
+    public String getaway() { return "g"; }
+    public String get1() { return "1"; }
+    public void getNothing() { }
+    public void setOnly(int x) { }
+}
+```
+
+```kotlin
+import p.User
+
+fun f(u: User) {
+    if u.name != null {
+        println(u.name.length)         // error: u.name is a call
+    }
+}
+```
+
+### keys-and-elements-of-java-collections
+
+Section: [8.2.5](../08-java-interop.md#825-members-of-the-java-collections). The literals are `Int32` values, because the key type and the element type are `Int32`.
+
+```kotlin
+fun main() {
+    val m = java.util.HashMap<Int32, String>()
+    m.put(1, "a")
+    println(m.get(1))                  // prints: a
+    println(m[1])                      // prints: a
+    println(m.containsKey(1))          // prints: true
+    println(m.getOrDefault(2, "z"))    // prints: z
+    println(m.remove(1, "a"))          // prints: true
+    val xs = java.util.ArrayList<Int32>()
+    xs.add(5)
+    xs.add(6)
+    println(xs.indexOf(6))             // prints: 1
+    println(xs.contains(5))            // prints: true
+    println(xs.remove(5))              // prints: true
+    println(xs.removeAt(0))            // prints: 6
+    println(xs.size())                 // prints: 0
+}
+```
+
+### wrong-keys-and-elements
+
+Section: [8.2.5](../08-java-interop.md#825-members-of-the-java-collections), and rules 1 and 3.
+
+```kotlin
+fun f(m: java.util.HashMap<Int32, String>, xs: java.util.ArrayList<String>, ys: java.util.List<Int>, i: Int) {
+    m.get(i)                           // error: an Int is not an Int32
+    m.containsValue(1)                 // error: the values are String
+    xs.remove(0)                       // error: 0 is not a String
+    xs.contains(i)                     // error: i is not a String
+    xs.removeAll(ys)                   // error: the elements are String
+}
+```
+
+### projected-java-collections
+
+Section: [8.2.5](../08-java-interop.md#825-members-of-the-java-collections), rule 2.
+
+```kotlin
+fun has(xs: java.util.List<out Number?>, n: Number): Boolean = xs.contains(n)
+
+fun hasAny(xs: java.util.List<*>, x: Any?): Boolean = xs.contains(x)
+
+fun main() {
+    val xs = java.util.ArrayList<Int32?>()
+    xs.add(5)
+    val five: Int32 = 5
+    println(has(xs, five))             // prints: true
+    println(hasAny(xs, "a"))           // prints: false
+}
+```
+
+### default-of-a-projected-java-map
+
+Section: [8.2.5](../08-java-interop.md#825-members-of-the-java-collections), rule 2.
+
+```kotlin
+fun f(m: java.util.Map<String, out Number>) {
+    m.get("a")                         // OK
+    m.getOrDefault("a", 1)             // error: the second parameter accepts only null
+}
+```
+
+### null-from-a-non-null-method
+
+Section: [8.2.6](../08-java-interop.md#826-null-checks), rule 1.
+
+```java
+// file: p/Liar.java
+package p;
+
+import org.jspecify.annotations.NullMarked;
+
+@NullMarked
+public class Liar {
+    public String field = null;
+    public static String name() { return null; }
+    public static String[] array() { return new String[1]; }
+}
+```
+
+```kotlin
+import p.Liar
+
+fun main() {
+    println("start")                   // prints: start
+    val s = Liar.name()                // panics
+    println("end")
+}
+```
+
+### null-from-a-non-null-field
+
+Section: [8.2.6](../08-java-interop.md#826-null-checks), rule 1.
+
+```java
+// file: p/Liar.java
+package p;
+
+import org.jspecify.annotations.NullMarked;
+
+@NullMarked
+public class Liar {
+    public String field = null;
+    public static String name() { return null; }
+    public static String[] array() { return new String[1]; }
+}
+```
+
+```kotlin
+import p.Liar
+
+fun main() {
+    val x = Liar()
+    println("start")                   // prints: start
+    val s = x.field                    // panics
+    println("end")
+}
+```
+
+### elements-of-an-array-are-not-checked
+
+Section: [8.2.6](../08-java-interop.md#826-null-checks), rules 3 and 4.
+
+```java
+// file: p/Liar.java
+package p;
+
+import org.jspecify.annotations.NullMarked;
+
+@NullMarked
+public class Liar {
+    public String field = null;
+    public static String name() { return null; }
+    public static String[] array() { return new String[1]; }
+}
+```
+
+```kotlin
+import p.Liar
+
+fun main() {
+    val xs: Array<String> = Liar.array()
+    println(xs.size)                   // prints: 1
+    val s = xs[0]
+    println("read")                    // prints: read
+    println(s.length)                  // panics
+}
+```
+
+### null-from-a-generic-method
+
+Section: [8.2.6](../08-java-interop.md#826-null-checks), rules 1 and 3. The type of `first()` is `T`, which is `String` here.
+
+```java
+// file: p/Src.java
+package p;
+
+import org.jspecify.annotations.NullMarked;
+
+@NullMarked
+public class Src {
+    public interface Items<T> { T first(); }
+    public static Items<String> items() { return () -> null; }
+}
+```
+
+```kotlin
+import p.Src
+
+fun main() {
+    val xs = Src.items()
+    println("start")                   // prints: start
+    val s: String = xs.first()         // panics
+    println("end")
+}
+```
+
+### sam-with-declared-parameter-types
+
+Section: [8.2.7](../08-java-interop.md#827-sam-conversion), rules 1 to 3. `equals` of `Comparator` is not counted. The parameter of `compare` is a `Comparator<in String?>?`, to which a `Comparator<String>` could not be passed.
+
+```java
+// file: p/Calls.java
+package p;
+
+import java.util.Comparator;
+import org.jetbrains.annotations.Nullable;
+
+public class Calls {
+    public interface Maybe { void take(@Nullable String s); }
+    public interface Generic { <T> void run(T x); }
+    public interface Two { void a(); void b(); }
+    public static int compare(Comparator<? super String> c, String a, String b) { return c.compare(a, b); }
+    public static void maybe(Maybe m) { m.take(null); }
+    public static void generic(Generic g) { }
+    public static void two(Two t) { }
+}
+```
+
+```kotlin
+import p.Calls
+
+fun main() {
+    val c = java.util.Comparator<String?> { a: String, b: String -> a.length.compareTo(b.length) }
+    println(Calls.compare(c, "a", "bb"))                                       // prints: -1
+    println(Calls.compare({ a: String, b: String -> b.compareTo(a) }, "a", "b"))    // prints: 1
+    println(Calls.compare(fun(a: String, b: String): Int32 { return 0 }, "a", "b"))    // prints: 0
+}
+```
+
+### sam-parameters-without-types-are-nullable
+
+Section: [8.2.7](../08-java-interop.md#827-sam-conversion), rules 1 to 3.
+
+```java
+// file: p/Calls.java
+package p;
+
+import java.util.Comparator;
+import org.jetbrains.annotations.Nullable;
+
+public class Calls {
+    public interface Maybe { void take(@Nullable String s); }
+    public interface Generic { <T> void run(T x); }
+    public interface Two { void a(); void b(); }
+    public static int compare(Comparator<? super String> c, String a, String b) { return c.compare(a, b); }
+    public static void maybe(Maybe m) { m.take(null); }
+    public static void generic(Generic g) { }
+    public static void two(Two t) { }
+}
+```
+
+```kotlin
+import p.Calls
+
+fun f() {
+    Calls.compare({ a, b -> a.compareTo(b) }, "a", "b")        // error: a and b are String?
+    Calls.compare({ a, b -> (a ?: "").compareTo(b ?: "") }, "a", "b")    // OK
+}
+```
+
+### sam-parameter-that-receives-null
+
+Section: [8.2.6](../08-java-interop.md#826-null-checks), rule 2.
+
+```java
+// file: p/Calls.java
+package p;
+
+import java.util.Comparator;
+import org.jetbrains.annotations.Nullable;
+
+public class Calls {
+    public interface Maybe { void take(@Nullable String s); }
+    public interface Generic { <T> void run(T x); }
+    public interface Two { void a(); void b(); }
+    public static int compare(Comparator<? super String> c, String a, String b) { return c.compare(a, b); }
+    public static void maybe(Maybe m) { m.take(null); }
+    public static void generic(Generic g) { }
+    public static void two(Two t) { }
+}
+```
+
+```kotlin
+import p.Calls
+
+fun main() {
+    println("start")                   // prints: start
+    Calls.compare({ a: String, b: String -> 0 }, "a", null)    // panics
+    println("end")
+}
+```
+
+### sam-parameter-that-is-annotated-nullable
+
+Section: [8.2.7](../08-java-interop.md#827-sam-conversion), rule 4.
+
+```java
+// file: p/Calls.java
+package p;
+
+import java.util.Comparator;
+import org.jetbrains.annotations.Nullable;
+
+public class Calls {
+    public interface Maybe { void take(@Nullable String s); }
+    public interface Generic { <T> void run(T x); }
+    public interface Two { void a(); void b(); }
+    public static int compare(Comparator<? super String> c, String a, String b) { return c.compare(a, b); }
+    public static void maybe(Maybe m) { m.take(null); }
+    public static void generic(Generic g) { }
+    public static void two(Two t) { }
+}
+```
+
+```kotlin
+import p.Calls
+
+fun f() {
+    Calls.maybe { s: String -> }       // error: null is an expected argument
+    Calls.maybe { s: String? -> }      // OK
+}
+```
+
+### sam-with-function-values
+
+Section: [8.2.7](../08-java-interop.md#827-sam-conversion), rule 4.
+
+```java
+// file: p/Calls.java
+package p;
+
+import java.util.Comparator;
+import org.jetbrains.annotations.Nullable;
+
+public class Calls {
+    public interface Maybe { void take(@Nullable String s); }
+    public interface Generic { <T> void run(T x); }
+    public interface Two { void a(); void b(); }
+    public static int compare(Comparator<? super String> c, String a, String b) { return c.compare(a, b); }
+    public static void maybe(Maybe m) { m.take(null); }
+    public static void generic(Generic g) { }
+    public static void two(Two t) { }
+}
+```
+
+```kotlin
+import p.Calls
+
+fun byLength(a: String, b: String): Int32 = a.length.compareTo(b.length)
+
+fun nullable(a: String?, b: String?): Int32 = 0
+
+fun f() {
+    Calls.compare(::byLength, "a", "b")    // error: the parameters are String?
+    Calls.compare(::nullable, "a", "b")    // OK
+}
+```
+
+### interfaces-without-sam-conversion
+
+Section: [8.2.7](../08-java-interop.md#827-sam-conversion), first paragraph.
+
+```java
+// file: p/Calls.java
+package p;
+
+import java.util.Comparator;
+import org.jetbrains.annotations.Nullable;
+
+public class Calls {
+    public interface Maybe { void take(@Nullable String s); }
+    public interface Generic { <T> void run(T x); }
+    public interface Two { void a(); void b(); }
+    public static int compare(Comparator<? super String> c, String a, String b) { return c.compare(a, b); }
+    public static void maybe(Maybe m) { m.take(null); }
+    public static void generic(Generic g) { }
+    public static void two(Two t) { }
+}
+```
+
+```kotlin
+import p.Calls
+
+fun f() {
+    Calls.generic { x -> }             // error: the method has a type parameter
+    Calls.two { }                      // error: two abstract methods
+}
+```
+
 ## Rules covered
 
 | Rule | Cases |
@@ -1347,3 +2555,40 @@ fun f() {
 | 8.1.6 rule 1: unannotated types are non-null | `null-marked-class`, `null-marked-class-is-checked` |
 | 8.1.6 rule 2: a use of a type variable is the type parameter | `null-marked-class` |
 | 8.1.6 rule 3: bounds are non-null, including the implicit bound | `null-marked-class`, `null-marked-class-is-checked` |
+| 8.2.1 rule 1: static members through the class name, and inheritance of static members | `static-and-instance-members`, `static-members-need-the-class-name` |
+| 8.2.1 rule 2: visibility of Java members | `visibility-in-the-same-package`, `private-java-members`, `visibility-in-another-package` |
+| 8.2.1 rule 3: the members of `Any`, `javaClass`, and the methods that cannot be called | `java-class`, `members-of-object` |
+| 8.2.1 rule 4: static members of classes mapped to built-in types | `static-members-of-mapped-classes` |
+| 8.2.1 rule 5: Java enum classes | `java-enum-class`, `java-enum-methods-are-replaced` |
+| 8.2.1 rule 6: Java sealed types | `java-sealed-interface`, `java-sealed-class-that-is-not-abstract` |
+| 8.2.2: fields are properties, `val` if `final`, and never stable | `java-fields`, `final-fields-and-smart-casts` |
+| 8.2.2: constants | `java-constants`, `final-field-that-is-not-a-constant` |
+| 8.1.3: enum constants and constant fields are non-null | `java-enum-class`, `java-constants`, `final-field-that-is-not-a-constant` |
+| 8.1.3: `iterator()` is non-null | `java-methods-as-operators` |
+| 8.2.3 rule 1: overloads and constructors | `java-overloads`, `constructor-calls-are-not-nullable` |
+| 8.2.3 rule 2: `vararg` parameters | `java-varargs`, `java-varargs-need-a-spread` |
+| 8.2.3 rule 3: no named arguments | `java-varargs-need-a-spread` |
+| 8.2.3 rule 4: operators | `java-methods-as-operators`, `java-operator-by-name`, `java-methods-that-are-not-operators` |
+| 8.2.3 rule 5: no infix calls | `java-methods-that-are-not-operators` |
+| 8.2.4 rule 1: Java getters | `getters-and-setters`, `methods-that-are-not-getters` |
+| 8.2.4 rule 2: the name of the property | `getters-and-setters`, `methods-that-are-not-getters` |
+| 8.2.4 rule 3: the type of the property | `setter-that-accepts-more` |
+| 8.2.4 rule 4: setters | `getters-and-setters`, `setter-that-accepts-more`, `setter-that-accepts-less` |
+| 8.2.4 rule 5: record components | `record-components`, `java-sealed-interface` |
+| 8.2.4 rule 6: no getter, or several | `methods-that-are-not-getters`, `getters-with-the-same-name` |
+| 8.2.4 rule 7: a field takes precedence | `field-before-getter` |
+| 8.2.4 rule 8: not stable | `synthetic-properties-are-not-stable` |
+| 8.2.5 table: parameters that are keys or elements | `keys-and-elements-of-java-collections`, `wrong-keys-and-elements` |
+| 8.2.5 rule 1: methods that override them | `keys-and-elements-of-java-collections`, `wrong-keys-and-elements` |
+| 8.2.5 rule 2: projected receivers | `projected-java-collections`, `default-of-a-projected-java-map` |
+| 8.2.5 rule 3: `removeAt` | `keys-and-elements-of-java-collections`, `wrong-keys-and-elements` |
+| 8.2.6 rule 1: results and fields are checked | `null-from-a-non-null-method`, `null-from-a-non-null-field`, `null-from-a-generic-method` |
+| 8.2.6 rule 2: arguments of converted functions are checked | `sam-parameter-that-receives-null` |
+| 8.2.6 rule 3: elements are checked when they are read | `null-from-a-generic-method` |
+| 8.2.6 rule 4: the elements of arrays are not checked | `elements-of-an-array-are-not-checked` |
+| 8.2.6: the message SHOULD name the declaration | not checked: the message is not part of the output of a case |
+| 8.2.7: which interfaces permit SAM conversion | `sam-with-declared-parameter-types`, `interfaces-without-sam-conversion` |
+| 8.2.7 rule 1: the function type | `sam-with-declared-parameter-types`, `sam-parameters-without-types-are-nullable` |
+| 8.2.7 rule 2: projections | `sam-with-declared-parameter-types` |
+| 8.2.7 rule 3: declared non-null parameter types | `sam-with-declared-parameter-types`, `sam-parameters-without-types-are-nullable` |
+| 8.2.7 rule 4: annotated parameters and function values | `sam-parameter-that-is-annotated-nullable`, `sam-with-function-values` |
