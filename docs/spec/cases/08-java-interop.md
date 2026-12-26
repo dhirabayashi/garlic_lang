@@ -1886,6 +1886,82 @@ fun f(a: Vec, b: Vec, xs: java.util.List<String>, i: Int) {
 }
 ```
 
+### non-null-type-arguments-for-java-parameters
+
+Section: [8.2.3](../08-java-interop.md#823-methods-and-constructors), rule 6. `java.util.List<String>` and `java.util.List<String?>` are both accepted, also inside other type arguments and in inference.
+
+```java
+// file: p/Lists.java
+package p;
+
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import org.jspecify.annotations.Nullable;
+
+public class Lists {
+    public static int size(List<String> xs) { return xs.size(); }
+    public static int deep(Map<String, List<String>> m) { return m.size(); }
+    public static <T> T first(List<T> xs) { return xs.get(0); }
+    public static int compare(Comparator<? super String> c) { return c.compare("a", "bb"); }
+    public static void addNull(List<String> xs) { xs.add(null); }
+    public static int nullable(List<@Nullable String> xs) { return xs.size(); }
+}
+```
+
+```kotlin
+import p.Lists
+
+fun main() {
+    val xs = java.util.ArrayList<String>()
+    xs.add("a")
+    val ys = java.util.ArrayList<String?>()
+    println(Lists.size(xs))            // prints: 1
+    println(Lists.size(ys))            // prints: 0
+    val m = java.util.HashMap<String, java.util.List<String>>()
+    println(Lists.deep(m))             // prints: 0
+    val s: String? = Lists.first(xs)
+    println(s)                         // prints: a
+    val c = java.util.Comparator<String> { a: String, b: String -> b.length.compareTo(a.length) }
+    println(Lists.compare(c))          // prints: 1
+    Lists.addNull(xs)
+    println(xs.get(1))                 // prints: null
+}
+```
+
+### type-arguments-that-java-parameters-do-not-accept
+
+Section: [8.2.3](../08-java-interop.md#823-methods-and-constructors), rule 6.
+
+```java
+// file: p/Lists.java
+package p;
+
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import org.jspecify.annotations.Nullable;
+
+public class Lists {
+    public static int size(List<String> xs) { return xs.size(); }
+    public static int deep(Map<String, List<String>> m) { return m.size(); }
+    public static <T> T first(List<T> xs) { return xs.get(0); }
+    public static int compare(Comparator<? super String> c) { return c.compare("a", "bb"); }
+    public static void addNull(List<String> xs) { xs.add(null); }
+    public static int nullable(List<@Nullable String> xs) { return xs.size(); }
+}
+```
+
+```kotlin
+import p.Lists
+
+fun f(xs: java.util.List<String>, ys: java.util.List<Int>) {
+    Lists.nullable(xs)                 // error: the annotation requires a List<String?>
+    Lists.size(ys)                     // error: Int is not String
+    val zs: java.util.List<String?> = xs    // error: not an argument of a Java method
+}
+```
+
 ### getters-and-setters
 
 Section: [8.2.4](../08-java-interop.md#824-getters-and-setters), rules 1 to 4.
@@ -2315,7 +2391,7 @@ fun main() {
 
 ### sam-with-declared-parameter-types
 
-Section: [8.2.7](../08-java-interop.md#827-sam-conversion), rules 1 to 3. `equals` of `Comparator` is not counted. The parameter of `compare` is a `Comparator<in String?>?`, to which a `Comparator<String>` could not be passed.
+Section: [8.2.7](../08-java-interop.md#827-sam-conversion), rules 1 to 3. `equals` of `Comparator` is not counted.
 
 ```java
 // file: p/Calls.java
@@ -2570,6 +2646,7 @@ fun f() {
 | 8.2.3 rule 3: no named arguments | `java-varargs-need-a-spread` |
 | 8.2.3 rule 4: operators | `java-methods-as-operators`, `java-operator-by-name`, `java-methods-that-are-not-operators` |
 | 8.2.3 rule 5: no infix calls | `java-methods-that-are-not-operators` |
+| 8.2.3 rule 6: type arguments of parameters accept non-null types, but not array elements | `non-null-type-arguments-for-java-parameters`, `type-arguments-that-java-parameters-do-not-accept`, `arrays-that-are-not-projected` |
 | 8.2.4 rule 1: Java getters | `getters-and-setters`, `methods-that-are-not-getters` |
 | 8.2.4 rule 2: the name of the property | `getters-and-setters`, `methods-that-are-not-getters` |
 | 8.2.4 rule 3: the type of the property | `setter-that-accepts-more` |
