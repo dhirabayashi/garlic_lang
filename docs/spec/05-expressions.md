@@ -206,7 +206,7 @@ A candidate is *applicable* if:
 1. the arguments can be assigned to its parameters by the rules in [5.5.1](#551-arguments-and-parameters);
 2. if type arguments are written, their number is equal to that of the type parameters, and they satisfy the bounds;
 3. if it is an extension, the type of the receiver is a subtype of its receiver type;
-4. each argument is assignable to the type of its parameter; and
+4. each argument is assignable to the type of its parameter, where [8.2.3](08-java-interop.md#823-methods-and-constructors) gives an additional rule for the type arguments in the parameter types of Java methods; and
 5. the candidate is visible at the call (chapter 7).
 
 If the candidate is generic and no type arguments are written, conditions 3 and 4 and the bounds are satisfied if the constraints that the receiver and the arguments give by [5.6](#56-type-argument-inference) do not contradict each other. It is not necessary that they determine every type argument. After the candidate has been selected, inference is completed with the expected type and the bodies of lambdas, and it is a compile-time error if that fails. No other candidate is then tried.

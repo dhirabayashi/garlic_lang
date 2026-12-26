@@ -1190,6 +1190,7 @@ JVM の仕様上の上限(超えるとクラスファイルとして不正)と�
 - [x] Java のインターフェースに渡すラムダと無名関数の引数は、null 性の注釈がなければ型を省略すると null 許容(`Comparator<String>` なら `String?`)。`{ a: String, b: String -> ... }` のように非 null 型を明示でき、呼ばれた時点で検査して null なら panic。`@Nullable` が付いた引数には明示できない。2026-12-25 決定(詳細は仕様書第 8 章)
 - [x] Java のメソッドの戻り値とフィールドの型が非 null のときは、値を受け取った時点で検査し、null なら panic。コレクション等の要素は、非 null 型を返す Java のメソッドで取り出した時点で検査する(注釈のない `java.util.List.get` は `E?` を返すので対象外)。配列の要素は検査しない。2026-12-25 決定(詳細は仕様書第 8 章)
 - [x] `java.util` のコレクションの、`Object` を受け取るメソッド(`Map.get`、`Collection.contains`・`remove`、`List.indexOf` 等)の引数は、キーや要素の型として扱う。`List.remove(int)` は `removeAt` という名前にする(どちらも Kotlin と同じ)。2026-12-25 決定(詳細は仕様書第 8 章)
+- [x] Java のメソッドや構築子の引数では、注釈がないために null 許容になった型引数に、非 null の型引数も渡せる(引数が `java.util.List<String>` なら `java.util.List<String>` も `java.util.List<String?>` も可)。`@Nullable` 等の注釈で決まった型引数と、配列の要素には適用しない。2026-12-26 決定(詳細は仕様書第 8 章)
 - [x] Java の `getX()` / `setX()` / `isX()` と record の成分は、プロパティとしても使える(Kotlin と同じ)。getter が `String?` で setter が `String` のように、setter の方が狭ければ読み取り専用。2026-12-25 決定(詳細は仕様書第 8 章)
 - [x] 名前・引数・戻り値の形が合う Java のメソッドは演算子として使える。中置では呼べない(Kotlin と同じ)。2026-12-25 決定(詳細は仕様書第 8 章)
 - [x] Java の列挙型は Garlic の列挙型と同じメンバー(`name`・`ordinal`・`entries`・`valueOf`)を持つ。Java の `sealed` なインターフェースと抽象クラスは、`when` の網羅の検査の対象になる。2026-12-25 決定(詳細は仕様書第 8 章)

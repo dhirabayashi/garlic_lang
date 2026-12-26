@@ -164,12 +164,16 @@ A field is never stable ([5.10.2](05-expressions.md#5102-stable-values)), even i
 3. Arguments cannot be named, and Java parameters have no default values.
 4. An instance method whose name, parameters, and return type satisfy the table in [7.5.4](07-declarations.md#754-operator-functions) counts as declared with `operator`. `xs[0]` therefore calls `java.util.List.get`, and `x in xs` calls `contains`. The index is an `Int32`, so `xs[i]` with an `Int` is a compile-time error.
 5. A method does not count as declared with `infix`, as in Kotlin.
+6. A type argument in the type of a parameter, at any depth, that is `U?` only because of rule 5 of [8.1.3](#813-nullness) accepts `U` as well as `U?`: if the corresponding type argument in the type of the argument of the call is not nullable, the parameter type has `U` there instead, both for assignability and for type argument inference. The corresponding type argument is that of the supertype of the argument with the class of the parameter type. Both a `java.util.List<String>` and a `java.util.List<String?>` can therefore be passed to a parameter `List<String>` without annotations. This also applies to the assignment of a synthetic property ([8.2.4](#824-getters-and-setters)), but not to the element type of an array, because the elements of arrays are not checked ([8.2.6](#826-null-checks)), and not to a type argument that is nullable for another reason, such as an annotation.
+
+Rule 6 lets Java code store `null` in a `java.util.List<String>`. The type of `get` is still `String?`, because `java.util.List` has no annotations, and the results of methods with non-null types are checked ([8.2.6](#826-null-checks)).
 
 ```kotlin
 val xs = java.util.ArrayList<String>()
 xs.add("a")
 xs[0] = "b"                // xs.set(0, "b")
 println(xs[0])             // b: xs.get(0), of type String?
+java.util.Collections.sort(xs)     // OK: the parameter List<T> accepts a List<String>
 for x in xs { println(x) } // x is a String?
 ```
 
@@ -267,5 +271,6 @@ val byLength2 = java.util.Comparator<String> { a, b ->
 | `java.util.List` | the mapped type `(Mutable)List` | the Java interface `java.util.List`, unrelated to `List` |
 | JSR-305 default annotations | warnings by default | no effect |
 | parameter of a lambda for a Java interface without annotations | platform type | nullable, unless the lambda declares a non-null type, which is checked |
+| `java.util.List<String>` for a Java parameter `List<String>` without annotations | accepted, because the type argument is a platform type | accepted, although the parameter is a `java.util.List<String?>?` |
 | `wait` and `notify` | through a cast to `java.lang.Object` | not available |
 | `valueOf` of a Java enum class | throws an exception for an unknown name | returns `null` |
