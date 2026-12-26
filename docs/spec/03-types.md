@@ -83,7 +83,7 @@ open fun toString(): String
 
 `hashCode` returns `Int32`, not `Int`, because it is the Java method `int hashCode()`, and Java `int` always corresponds to `Int32`. For the same reason, `compareTo` of `Comparable` returns `Int32`.
 
-The other members of `java.lang.Object`, such as `wait` and `getClass`, are not members of `Any`. How to access them is specified in chapter 8.
+The other members of `java.lang.Object`, such as `wait` and `getClass`, are not members of `Any`. Which of them can be accessed is specified in [8.2.1](08-java-interop.md#821-access).
 
 ### 3.2.6 `Unit`
 
@@ -120,7 +120,7 @@ For every type `T`, `T?` is the type whose values are the values of `T` and `nul
 Rules:
 
 1. If `T` is already nullable, `T?` is the same type as `T`.
-2. `null` is not a value of any non-null type. The type system guarantees this for values that originate in Garlic code. For values that come from Java, the rules of chapter 8 apply.
+2. `null` is not a value of any non-null type. The type system guarantees this for values that originate in Garlic code. Values that come from Java are checked as specified in [8.2.6](08-java-interop.md#826-null-checks).
 3. There are no platform types. The type of every expression, including a call of a Java method, is either nullable or not.
 4. A member of `T` cannot be accessed directly through an expression of type `T?`. Use `?.`, `?:`, `!!`, or a smart cast (chapter 5). Members of `T?` itself, such as extension functions with a nullable receiver, can be accessed.
 

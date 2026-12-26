@@ -190,7 +190,7 @@ When `e else { ... }` is an expression statement, the block need not give a valu
 The target of an assignment, and the operand of `++` and `--`, MUST be one of the following. Parentheses around it have no effect.
 
 1. **A local variable.** A `var`, or a `val` that is definitely unassigned ([6.2.3](#623-definite-assignment)). Parameters, and the variables of a `for` or of the subject of a `when`, cannot be assigned.
-2. **A property** `x`, `e.x`, or `e?.x`. It MUST be a `var` whose setter is visible. The assignment calls the setter, if there is one. The initialization of a `val` property in a class is specified in chapter 7, and the assignment of Java fields and properties in chapter 8.
+2. **A property** `x`, `e.x`, or `e?.x`. It MUST be a `var` whose setter is visible. The assignment calls the setter, if there is one. The initialization of a `val` property in a class is specified in chapter 7, and the assignment of Java fields and synthetic properties in [8.2](08-java-interop.md#82-java-members-in-garlic).
 3. **An index expression** `a[i1, …, in]`:
    - if `a` is an array: the element with the index `i1`
    - if the type of `a` is a mutable map type of the standard library: the value for the key `i1`. The key is added if it is missing. Plain assignment does not require that the value type has a zero value
@@ -260,7 +260,7 @@ In `for x in e { ... }`, `e` is evaluated once, before the first iteration. The 
 2. If it is `String`, they are the code units, as `Char` values.
 3. Otherwise, the loop uses an *iterator*. `e.iterator()` is called once, with the result `iter`. Before each iteration, `iter.hasNext()` is called. If it returns `true`, the element is the result of `iter.next()`, and otherwise the loop ends. All three functions MUST be members or extensions that are declared with `operator`, without parameters, and `hasNext` MUST return `Boolean`.
 
-The ranges and the collections of the standard library have an `iterator()`, as have the subtypes of `java.lang.Iterable`, whose functions count as declared with `operator` (chapter 8). The elements of a map are its entries, which can be destructured into key and value. What happens if a collection is modified during the loop is specified for each collection.
+The ranges and the collections of the standard library have an `iterator()`, as have the subtypes of `java.lang.Iterable`, whose functions count as declared with `operator` ([8.2.3](08-java-interop.md#823-methods-and-constructors)). The elements of a map are its entries, which can be destructured into key and value. What happens if a collection is modified during the loop is specified for each collection.
 
 The type of `e` MUST NOT be nullable, unless an applicable `iterator()` accepts a nullable receiver.
 

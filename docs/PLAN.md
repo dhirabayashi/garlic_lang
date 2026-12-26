@@ -1187,6 +1187,14 @@ JVM の仕様上の上限(超えるとクラスファイルとして不正)と�
 - [x] 規則 5(注釈がなければ null 許容)で型引数 `A` を `A?` にするのは、`A?` が対応する型パラメータの境界(`A?` を代入した後)を満たすときだけ。満たさなければ `A` のまま(`EnumSet.noneOf` の戻り値は `java.util.EnumSet<E>?`)。2026-12-25 決定(詳細は仕様書第 8 章)
 - [x] Java の要素の型がボクシング型の配列(`Integer[]`)は、注釈にかかわらず要素を null 許容にする(`Array<Int32?>`。`Array<Int32>` は `int[]` のため)。2026-12-25 決定(詳細は仕様書第 8 章)
 - [x] JSR-305 の `@Nonnull` は `when` が `ALWAYS` のときだけ非 null。`@NullMarked` と `@NullUnmarked` が同じ要素に両方あれば、どちらも効かず警告。`in` と宣言された型パラメータ(`Comparable`)への `? extends U` は `*` にする。2026-12-25 決定(詳細は仕様書第 8 章)
+- [x] Java のインターフェースに渡すラムダと無名関数の引数は、null 性の注釈がなければ型を省略すると null 許容(`Comparator<String>` なら `String?`)。`{ a: String, b: String -> ... }` のように非 null 型を明示でき、呼ばれた時点で検査して null なら panic。`@Nullable` が付いた引数には明示できない。2026-12-25 決定(詳細は仕様書第 8 章)
+- [x] Java のメソッドの戻り値とフィールドの型が非 null のときは、値を受け取った時点で検査し、null なら panic。コレクション等の要素は、非 null 型を返す Java のメソッドで取り出した時点で検査する(注釈のない `java.util.List.get` は `E?` を返すので対象外)。配列の要素は検査しない。2026-12-25 決定(詳細は仕様書第 8 章)
+- [x] `java.util` のコレクションの、`Object` を受け取るメソッド(`Map.get`、`Collection.contains`・`remove`、`List.indexOf` 等)の引数は、キーや要素の型として扱う。`List.remove(int)` は `removeAt` という名前にする(どちらも Kotlin と同じ)。2026-12-25 決定(詳細は仕様書第 8 章)
+- [x] Java の `getX()` / `setX()` / `isX()` と record の成分は、プロパティとしても使える(Kotlin と同じ)。getter が `String?` で setter が `String` のように、setter の方が狭ければ読み取り専用。2026-12-25 決定(詳細は仕様書第 8 章)
+- [x] 名前・引数・戻り値の形が合う Java のメソッドは演算子として使える。中置では呼べない(Kotlin と同じ)。2026-12-25 決定(詳細は仕様書第 8 章)
+- [x] Java の列挙型は Garlic の列挙型と同じメンバー(`name`・`ordinal`・`entries`・`valueOf`)を持つ。Java の `sealed` なインターフェースと抽象クラスは、`when` の網羅の検査の対象になる。2026-12-25 決定(詳細は仕様書第 8 章)
+- [x] Java の列挙子と定数フィールド、`Iterable.iterator()` の戻り値は、注釈がなくても非 null(`for` で Java のコレクションを回せるように)。2026-12-25 決定(詳細は仕様書第 8 章)
+- [x] `getClass()` の代わりに `x.javaClass`(`x::class` と同じ)を使う。`wait` / `notify` は呼べない(`java.util.concurrent` を使う)。2026-12-25 決定(詳細は仕様書第 8 章)
 - [ ] トップレベルに直接書く形式を持つか
 - [ ] Java から見た Garlic の型(特化したコレクションに `java.util` のインターフェースを実装させるか等)
 - [ ] `go` とチャネルを入れるか。`select` を構文にするか関数にするか

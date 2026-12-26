@@ -4,7 +4,7 @@ This chapter specifies how Garlic sees Java declarations, and how Java sees Garl
 
 The following related topics are specified elsewhere: the built-in types and their JVM types (chapter [3](03-types.md)), SAM conversion ([5.14.4](05-expressions.md#5144-sam-conversion)), imports and the default import of `java.lang` ([7.2](07-declarations.md#72-scope-and-name-resolution)), and the conversion of Java exceptions (chapter 9).
 
-This chapter is being written. Only 8.1 is written so far. The members of Java types, inheriting from Java classes, and how Java sees Garlic declarations are to be specified in 8.2 to 8.4.
+This chapter is being written. Only 8.1 and 8.2 are written so far. Inheriting from Java classes, and how Java sees Garlic declarations, are to be specified in 8.3 and 8.4.
 
 ## 8.1 Java types in Garlic
 
@@ -58,6 +58,8 @@ Rule 5 does not apply to the following positions, which are non-null unless rule
 - the type arguments in the bounds of a type parameter, at any depth. The bound itself follows rule 5: the bound `Comparable<T>` of `<T extends Comparable<T>>` is `Comparable<T>?`
 - the type argument of `java.lang.Class`. A parameter `Class<T> c` has the type `Class<T>?`, so that `String::class`, of type `Class<String>` ([5.14.7](05-expressions.md#5147-class-literals)), can be passed to it
 - a type argument `A` for which `A?` would not satisfy the bounds of the corresponding type parameter, after `A?` is substituted for the type parameter in them. `EnumSet.noneOf` returns `java.util.EnumSet<E>?`, because `E?` does not satisfy the bound `Enum<E?>?`: the bound of `E` is `Enum<E>`, and the type argument of `Enum` is invariant. Likewise, a type argument for a type parameter that null-marked code declares with a non-null bound remains non-null
+- the type of an enum constant, and that of a field that is a constant ([8.2.2](#822-fields)), because their values are never `null`
+- the return type of the method `iterator()` of `java.lang.Iterable`, and of the methods that override it, so that a `for` can use them ([6.5.1](06-statements.md#651-for)). The type argument of the returned `java.util.Iterator` follows rule 5
 
 Otherwise an `ArrayList<String>` would not be a `List<String>`, a Java enum class would not satisfy the bound `Enum<E>`, `String` would not satisfy the bound `Comparable<T>`, and some types, such as `EnumSet<E?>`, would not satisfy their own bounds. The values that are read through the members are still nullable, by the types of the members.
 
@@ -134,6 +136,126 @@ In null-marked code, a position without a nullness annotation is determined as f
 //   }
 ```
 
+## 8.2 Java members in Garlic
+
+### 8.2.1 Access
+
+The fields, methods, and constructors of a Java class are its members in Garlic, with the types given by [8.1](#81-java-types-in-garlic), including those that it inherits.
+
+1. An instance member is accessed through an expression, and a static member through the name of the class, as in `Math.abs(x)` ([5.4.1](05-expressions.md#541-)). A static member that a class inherits, by the rules of Java, can also be accessed through the name of the inheriting class. The static methods of an interface are not inherited.
+2. A `public` member is visible wherever its class is visible. A `protected` member is visible as specified in [7.3](07-declarations.md#73-visibility), and also in the package of its class. A member without an access modifier is visible in the package of its class, and a `private` member is not visible. The same applies to the classes themselves.
+3. The members that a class inherits from `java.lang.Object` are those of `Any` ([3.2.5](03-types.md#325-any)). `getClass`, `wait`, `notify`, and `notifyAll` cannot be called, and `clone` and `finalize` can be used only if a class declares them itself as members that are visible. For an expression `e` of a non-null type, `e.javaClass` is the same as `e::class` ([5.14.7](05-expressions.md#5147-class-literals)). There is no way to call `wait` and `notify`; use `java.util.concurrent` instead.
+4. For a Java class that is mapped to a built-in type ([8.1.2](#812-mapping-of-types)), the instance members are those of the built-in type, as specified in chapter [3](03-types.md) and in the standard library specification. The static members are accessed through the qualified name of the Java class, or through its simple name if [7.2.4](07-declarations.md#724-default-imports) imports it: `java.lang.Integer.bitCount(5)`, `java.lang.String.valueOf(x)`.
+5. A Java enum class is an enum class. It has the members listed in [7.10](07-declarations.md#710-enum-classes), such as `name`, `ordinal`, and `entries`, in place of the Java methods `name()`, `ordinal()`, `values()`, and `valueOf(String)`. Its entries are its enum constants.
+6. A Java `sealed` interface, or a Java class that is both `sealed` and `abstract`, is a sealed type for the exhaustiveness of `when` ([5.12.2](05-expressions.md#5122-exhaustiveness)) and for smart casts. Its direct subtypes are its permitted subclasses. A `sealed` class that is not `abstract` can have instances of its own, and is not such a type.
+
+### 8.2.2 Fields
+
+A field is a property without accessors: a `val` if it is `final`, and otherwise a `var`. Reading and assigning the property reads and assigns the field.
+
+A `static final` field of a primitive type or of type `String` whose value is recorded as a constant in the class file is a constant ([7.6.3](07-declarations.md#763-constants)). It can be used in constant expressions.
+
+A field is never stable ([5.10.2](05-expressions.md#5102-stable-values)), even if it is `final`. Copy its value to a local `val` to use a smart cast.
+
+### 8.2.3 Methods and constructors
+
+1. A method is called like a function, and a constructor like a constructor of a Garlic class. Overloads are resolved as specified in [5.5](05-expressions.md#55-calls), with the parameter types of Garlic: `f(int)` and `f(long)` are `f(Int32)` and `f(Int)`, and `f(1)` calls the latter. The type of a constructor call is never nullable.
+2. A parameter `T... xs` is a `vararg` parameter. Its element type is the type that [8.1](#81-java-types-in-garlic) gives to the elements of the array, so `String...` without annotations is `vararg xs: String?`. As for other `vararg` parameters, an array is passed as `*a` ([5.5.1](05-expressions.md#551-arguments-and-parameters)).
+3. Arguments cannot be named, and Java parameters have no default values.
+4. An instance method whose name, parameters, and return type satisfy the table in [7.5.4](07-declarations.md#754-operator-functions) counts as declared with `operator`. `xs[0]` therefore calls `java.util.List.get`, and `x in xs` calls `contains`. The index is an `Int32`, so `xs[i]` with an `Int` is a compile-time error.
+5. A method does not count as declared with `infix`, as in Kotlin.
+
+```kotlin
+val xs = java.util.ArrayList<String>()
+xs.add("a")
+xs[0] = "b"                // xs.set(0, "b")
+println(xs[0])             // b: xs.get(0), of type String?
+for x in xs { println(x) } // x is a String?
+```
+
+### 8.2.4 Getters and setters
+
+The methods that follow the naming conventions of Java for getters and setters can also be used as a property. Such a property is a *synthetic property*. The methods themselves can still be called.
+
+1. A *Java getter* is an instance method without parameters and type parameters, whose return type is not `void`, and whose name is `get` or `is` followed by at least one character that is not one of `a` to `z`.
+2. The name of the property for a getter `isXyz` is `isXyz`. For a getter `getXyz`, it is the name without `get`, in which the uppercase ASCII letters at the beginning are changed to lowercase as follows: if there are none, the name is unchanged; if there is only one, it is changed; if the whole rest of the name consists of them, all are changed; otherwise all but the last of them are changed. `getName` gives `name`, `getURL` gives `url`, and `getURLName` gives `urlName`. If the result does not have the form of an identifier without back quotes, as for `get1`, there is no property. It can be a keyword, and is then written in back quotes.
+3. The type of the property is the return type of the getter.
+4. The property is a `var` if there is a visible instance method named `set` followed by the rest of the name of the getter, without type parameters, with exactly one parameter, which is not `vararg` and whose type is the type `T` of the property or `T?`. Otherwise it is a `val`. Assigning the property calls this method, and ignores its result. In particular, if the getter returns `String?` and the setter requires a `String`, the property is a `val`, and the setter must be called as a method.
+5. A method without parameters that reads a component of a Java record is also a getter. The name of the property is that of the component.
+6. A setter without a getter gives no property. If several getters give the same name, using the name is a compile-time error.
+7. A synthetic property is a member. If the class has a visible field with the name, the name denotes the field.
+8. A synthetic property is never stable, because each use of it is a call.
+
+```kotlin
+// Java:
+//   class User {
+//       public String getName() { ... }
+//       public void setName(String name) { ... }
+//       public boolean isActive() { ... }
+//   }
+user.name = "Ann"          // user.setName("Ann")
+println(user.name)         // user.getName(), of type String?
+if user.isActive { ... }   // user.isActive()
+```
+
+### 8.2.5 Members of the Java collections
+
+Some methods of the collection interfaces of `java.util` have parameters of type `Object`, although only a key or an element is meaningful there. With the type `Any?`, an integer literal argument would be an `Int`, and never equal to an `Int32` in the collection. In Garlic, these parameters have the following types before [8.1.3](#813-nullness) is applied, as in Kotlin. `E`, `K`, and `V` are the type parameters of the interfaces:
+
+| Interface | Methods |
+| --- | --- |
+| `java.util.Collection<E>` | `contains(E)`, `remove(E)`, `containsAll(java.util.Collection<out E>)`, `removeAll(java.util.Collection<out E>)`, `retainAll(java.util.Collection<out E>)` |
+| `java.util.List<E>` | `indexOf(E)`, `lastIndexOf(E)` |
+| `java.util.Map<K, V>` | `containsKey(K)`, `containsValue(V)`, `get(K)`, `getOrDefault(K, V)`, `remove(K)`, `remove(K, V)` |
+
+1. The same applies to every method of a Java class or interface that overrides one of these methods, such as `java.util.HashMap.get`, with the type arguments of the interface as a supertype of the class.
+2. If the receiver has a projected type ([3.8.3](03-types.md#383-projections)), the parameter type is the type that reading a value of the type parameter gives, so that the methods can still be called: `contains` of a `java.util.List<out Number?>` accepts a `Number?`. This is safe, because the methods do not store the argument, except for the second parameter of `getOrDefault`, to which this rule does not apply.
+3. The method `remove(int)` of `java.util.List`, and every method that overrides it, is named `removeAt` in Garlic, as in Kotlin. `remove` always removes an element, and never means an index.
+
+```kotlin
+val m = java.util.HashMap<Int32, String>()
+m.put(1, "a")
+println(m.get(1))          // a: the literal is an Int32
+val i = 0
+m.get(i)                   // error: an Int is not an Int32
+
+val xs = java.util.ArrayList<String>()
+xs.add("a")
+xs.remove(0)               // error: 0 is not a String
+xs.removeAt(0)             // OK
+```
+
+### 8.2.6 Null checks
+
+A Java method or field can give `null` although its type in Garlic is non-null, because the annotations are not checked in Java, or because a collection contains `null`. Therefore values are checked where they come from Java:
+
+1. If the type of a call of a Java method, or of reading a Java field, is a non-null type after the type arguments have been substituted, and the return type or the type of the field is not a Java primitive type, the value is compared with `null` when the call or the read completes. If it is `null`, the expression panics.
+2. If a parameter of the function type of an interface ([8.2.7](#827-sam-conversion)) has a non-null type that is not a Java primitive type, or if [8.2.7](#827-sam-conversion) permits a lambda literal or an anonymous function to declare a non-null type for it, the argument is compared with `null` when Java code calls the method. If it is `null`, the call panics before the body is executed.
+3. The check applies only to the value itself, and not to the elements of an array or of a collection in it. An element is checked when it is read by a call of a Java method, if rule 1 applies to that call. `java.util.List.get` has no annotations, so its result is nullable and is not checked. If the type of a call is a type parameter that is not known to be non-null, the result is not checked either.
+4. The elements of an array are not checked when they are read. An `Array<String>` that comes from Java can therefore contain `null` in spite of its type. An access to a member through such a value panics.
+
+An implementation MAY omit a check if the value cannot be `null`. The message of the panic SHOULD name the method, field, or parameter.
+
+A value of a nullable type is not checked, because the type system already requires that `null` is handled.
+
+### 8.2.7 SAM conversion
+
+A Java interface permits SAM conversion ([5.14.4](05-expressions.md#5144-sam-conversion)) if it is not `sealed`, and has exactly one abstract method, including inherited ones, which has no type parameters. Abstract methods that are also `public` methods of `java.lang.Object`, such as `equals` in `java.util.Comparator`, are not counted.
+
+1. The function type of the interface is `(P1, …, Pn) -> R`, where `Pi` and `R` are the parameter types and the return type of the method, given by [8.1](#81-java-types-in-garlic). `void` is `Unit`.
+2. If the type of the interface has projections, each is replaced before the function type is determined, as in Java ([JLS 9.9](https://docs.oracle.com/javase/specs/jls/se25/html/jls-9.html#jls-9.9)): `out U` and `in U` by `U`, and `*` by the bound of the type parameter. For the type `java.util.Comparator<in String?>`, the function type is `(String?, String?) -> Int32`.
+3. If rule 5 of [8.1.3](#813-nullness) makes the type of the parameter nullable in the declaration of the method, whatever the type arguments of the interface are, a parameter of a lambda literal or an anonymous function can be declared with a non-null type `Q`, if the non-null part of `Pi` is a subtype of `Q`. The argument is then checked ([8.2.6](#826-null-checks)). In type argument inference, the declaration gives the constraint that the non-null part of `Pi` is a subtype of `Q`. A parameter without a type has the type `Pi`, and is nullable.
+4. Rule 3 does not apply if `Pi` is nullable for another reason, such as a nullness annotation, because `null` is then an expected argument. Nor does it apply to callable references and other function values, whose type MUST be a subtype of the function type of the interface.
+
+```kotlin
+val byLength = java.util.Comparator<String> { a: String, b: String ->
+    a.length.compareTo(b.length)       // a and b are checked when the method is called
+}
+val byLength2 = java.util.Comparator<String> { a, b ->
+    a.length.compareTo(b.length)       // error: a and b are String?
+}
+```
+
 ## 8.5 Differences from Kotlin (informative)
 
 | Topic | Kotlin | Garlic |
@@ -144,3 +266,6 @@ In null-marked code, a position without a nullness annotation is determined as f
 | `int[]` | `IntArray` | `Array<Int32>?` |
 | `java.util.List` | the mapped type `(Mutable)List` | the Java interface `java.util.List`, unrelated to `List` |
 | JSR-305 default annotations | warnings by default | no effect |
+| parameter of a lambda for a Java interface without annotations | platform type | nullable, unless the lambda declares a non-null type, which is checked |
+| `wait` and `notify` | through a cast to `java.lang.Object` | not available |
+| `valueOf` of a Java enum class | throws an exception for an unknown name | returns `null` |

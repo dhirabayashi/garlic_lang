@@ -56,6 +56,7 @@ This list names the section that defines each term of the specification. A term 
 | invariant | [3.8.2](03-types.md#382-declaration-site-variance) |  |
 | iterator | [6.5.1](06-statements.md#651-for) |  |
 | Java declaration | [8.1.1](08-java-interop.md#811-java-declarations) |  |
+| Java getter | [8.2.4](08-java-interop.md#824-getters-and-setters) |  |
 | label | [1.7.3](01-lexical-structure.md#173-labels-and-annotations) |  |
 | label reference | [1.7.3](01-lexical-structure.md#173-labels-and-annotations) |  |
 | line comment | [1.3](01-lexical-structure.md#13-comments) |  |
@@ -94,6 +95,7 @@ This list names the section that defines each term of the specification. A term 
 | smart cast | [5.10.1](05-expressions.md#5101-principle) |  |
 | stable | [5.10.2](05-expressions.md#5102-stable-values) | an expression to which smart casts apply |
 | superclass | [7.7.4](07-declarations.md#774-supertypes) |  |
+| synthetic property | [8.2.4](08-java-interop.md#824-getters-and-setters) |  |
 | target | [6.5.3](06-statements.md#653-break-and-continue) | of `break` and `continue`. The target of an assignment ([6.4.1](06-statements.md#641-targets)) is the left side |
 | templates | [1.8.8](01-lexical-structure.md#188-string-templates) | string templates |
 | testable | [3.11.1](03-types.md#3111-type-tests) |  |

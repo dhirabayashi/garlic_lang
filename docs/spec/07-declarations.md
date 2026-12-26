@@ -104,7 +104,7 @@ Every declaration that is not local has one of four visibilities. A declaration 
 
 Rules:
 
-1. In a subclass `S`, a `protected` member of a class `P` can be accessed through `this`, `super`, or the simple name, and through an expression whose static type is `S` or a subtype of `S`. An access through an expression of type `P` is a compile-time error. `protected` members of Java classes are also visible in their Java package (chapter 8).
+1. In a subclass `S`, a `protected` member of a class `P` can be accessed through `this`, `super`, or the simple name, and through an expression whose static type is `S` or a subtype of `S`. An access through an expression of type `P` is a compile-time error. `protected` members of Java classes are also visible in their Java package ([8.2.1](08-java-interop.md#821-access)).
 2. The *effective visibility* of a declaration is the set of places where it can be used: where both it and every class that encloses it are visible. A declaration MUST NOT *expose* a type that is less visible than itself: wherever the declaration is effectively visible, the types in the signature of a function, the type of a property, the supertypes of a class, and the bounds of type parameters MUST be effectively visible too. Therefore the `public` function `f` of an `internal class A` can return an `internal` type, and a `public` function cannot return a `private` class, and a `protected` member of a `public` class cannot use an `internal` type.
 3. The setter of a property can be less visible than the property, as in `private set`. It MUST NOT be more visible. A getter has the visibility of the property.
 4. A constructor can have its own visibility, as in `class Id private constructor(val n: Int)`.

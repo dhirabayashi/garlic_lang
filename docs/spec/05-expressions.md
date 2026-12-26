@@ -603,7 +603,7 @@ fun firstNegative(xs: List<Int>): Int {
 
 The type of a lambda literal is a function type. If its expected type is a function type `(P1, …, Pn) -> R`, or a type that permits SAM conversion, or the nullable form of one of these, the following rules apply. The nullability has no effect, so a lambda can be passed to a Java parameter of type `Runnable?`.
 
-1. If the lambda has a parameter list, it MUST have `n` parameters. A parameter without a type has the type `Pi`. A parameter with a type `Q` requires that `Pi` is a subtype of `Q`.
+1. If the lambda has a parameter list, it MUST have `n` parameters. A parameter without a type has the type `Pi`. A parameter with a type `Q` requires that `Pi` is a subtype of `Q`, except as specified in [8.2.7](08-java-interop.md#827-sam-conversion) for Java interfaces.
 2. If it has no parameter list and `n` is 1, it has an implicit parameter `it` of type `P1`. If `n` is greater than 1, it is a compile-time error.
 3. If the expected type has a receiver, `this` in the lambda denotes it. The receiver is not one of the `n` parameters.
 4. A parameter `_` is not bound to a name. A destructuring parameter is destructured as specified in chapter 6.
@@ -631,9 +631,9 @@ Each evaluation of a lambda literal gives a function value that refers to the va
 
 ### 5.14.4 SAM conversion
 
-Where a Java interface with exactly one abstract method, or its nullable form, is expected, a lambda literal, an anonymous function, a callable reference, or another expression of a function type can be used, if the function type agrees with that method. An object that implements the interface by calling the function is created. If `I` is such an interface, `I { ... }` creates such an object explicitly.
+Where a Java interface that permits SAM conversion ([8.2.7](08-java-interop.md#827-sam-conversion)), which has exactly one abstract method, or its nullable form, is expected, a lambda literal, an anonymous function, a callable reference, or another expression of a function type can be used, if the function type agrees with that method. An object that implements the interface by calling the function is created. If `I` is such an interface, `I { ... }` creates such an object explicitly.
 
-The function type that corresponds to a method, including the nullability of its parameter types, is specified in chapter 8. The expression itself MUST be of a non-null type. Interfaces declared in Garlic do not permit SAM conversion ([2.9](02-syntax.md#29-constructs-not-in-the-grammar-informative)).
+The function type that corresponds to a method, including the nullability of its parameter types, is specified in [8.2.7](08-java-interop.md#827-sam-conversion). The expression itself MUST be of a non-null type. Interfaces declared in Garlic do not permit SAM conversion ([2.9](02-syntax.md#29-constructs-not-in-the-grammar-informative)).
 
 ```kotlin
 executor.execute { println("run") }
