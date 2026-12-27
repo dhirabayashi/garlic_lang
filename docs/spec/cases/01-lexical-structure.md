@@ -19,7 +19,7 @@ Section: [1.1](../01-lexical-structure.md#11-source-text). U+FEFF is permitted i
 
 ```kotlin
 fun main() {
-    val s = "a<U+FEFF>b"            // OK: an escape
+    val s = "a\uFEFFb"              // OK: an escape
     val t = "a<U+FEFF>b"                 // OK: U+FEFF written directly in a string
     // a comment with <U+FEFF> in it     (OK)
     val <U+FEFF>x = 1                    // error: U+FEFF outside a literal or comment

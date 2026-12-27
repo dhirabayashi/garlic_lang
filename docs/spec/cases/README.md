@@ -15,6 +15,7 @@ A case can also have code blocks of Java after the Garlic block, to check how Ja
 - Every other comment is explanation.
 - `<U+XXXX>` stands for the single character with that code point. It is used for characters that would be invisible or ambiguous in this document, such as U+FEFF and U+00A0.
 - `<TAB>` in a `// prints:` comment stands for U+0009.
+- The comment `// (the file starts with U+FEFF)` means that U+FEFF precedes the first line of the block, and `// (the lines of this file end with CR LF)` means that every line of the block ends with CR LF. In all other blocks, every line ends with LF.
 
 A program is started without command-line arguments. A Garlic block without a `main` function that contains test declarations is executed as a run of its tests ([10.4.2](../10-program-execution.md#1042-executing-tests)), unless Java blocks follow it. In all other cases, the file is compiled as for a normal build, and its tests are not executed. `// prints: …` shows the output of the tests themselves, without that of the implementation, and `// fails` on the first line of a test means that the test fails. All other tests pass.
 
