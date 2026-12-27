@@ -228,7 +228,7 @@ enum class Dir(val dx: Int, val dy: Int) {
 TestDeclaration = "test" StringLiteral Block .
 ```
 
-A test declaration may appear only at the top level. Its string literal MUST NOT contain templates. The meaning of tests is to be specified in chapter [10](10-program-execution.md).
+A test declaration may appear only at the top level. Its string literal MUST NOT contain templates. The meaning of tests is specified in [10.4](10-program-execution.md#104-tests).
 
 ```kotlin
 test "lowerBound returns the first index not less than x" {

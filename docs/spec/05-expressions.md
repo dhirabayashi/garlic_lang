@@ -495,6 +495,7 @@ fun process(q: Result<Config, ConfigError>?) {
 4. After a `while` loop without a `break` that ends it, the facts of its condition when false hold.
 5. In `x ?: e`, `x` is not `null` on the path on which its value is the result, and is `null` on the path on which `e` is evaluated, as in Kotlin. By [5.10.5](#5105-flow-of-control), after `x ?: return`, `x` is not `null`.
 6. In `x else { ... }`, `x` belongs to `Err<E>` in the block, where `E` is its error type, and to `Ok<T>`, where `T` is its success type, on the path on which the block is not evaluated. After `x else { return }`, `x` is therefore an `Ok<T>`.
+7. After a call of the function `assert` of the standard library ([10.3](10-program-execution.md#103-assert)) completes normally, the facts of its condition when true hold, except those about a variable that is assigned in its other argument.
 
 ### 5.10.5 Flow of control
 
@@ -584,7 +585,7 @@ The type of `return`, `break`, and `continue` is `Nothing`.
 
 Which function is left is determined as follows:
 
-1. `return` without a label leaves the innermost enclosing function whose body contains it. A function is here one that is declared with `fun`, including an anonymous function, a getter, a setter, or a secondary constructor. The return type of a setter and of a secondary constructor is `Unit`. If there is no such function, for example in an `init` block or in the initializer of a top-level property, it is a compile-time error.
+1. `return` without a label leaves the innermost enclosing function whose body contains it. A function is here one that is declared with `fun`, including an anonymous function, a getter, a setter, or a secondary constructor, and the body of a test declaration ([10.4.1](10-program-execution.md#1041-test-declarations)). The return type of a setter, a secondary constructor, and a test is `Unit`, but in a test, `return` MUST NOT have an expression. If there is no such function, for example in an `init` block or in the initializer of a top-level property, it is a compile-time error.
 2. `return@L` leaves the lambda with the label `L`, or the enclosing function with the name `L`. A lambda that is an argument of a call of `f`, and has no label of its own, has the label `f`. If several enclosing functions have the label, the innermost one is left.
 3. A `return` can leave a lambda that is not its target only if that lambda is passed directly to a parameter of an `inline` function that is called in place. If it would leave several nested lambdas, this applies to each of them. Otherwise it is a compile-time error.
 4. A `return` MUST NOT leave a function declared with `fun`, or a class body, that is not its target. For example, a local function cannot return from the function that contains it, and neither can the initializer of a property or an argument for the superclass of a local class.
@@ -592,8 +593,6 @@ Which function is left is determined as follows:
 6. If the return type of a function is inferred from its expression body, a `return` or postfix `?` that leaves this function is a compile-time error.
 
 `break` and `continue` refer to the innermost enclosing loop, or to the loop with the given label. Their effect is specified in chapter 6. If the jump would leave a lambda, a function, a class body, or a default value, rules 3, 4, and 5 apply accordingly.
-
-**[Open]** Whether `return` and postfix `?` are permitted in the body of a `test` declaration ([2.4.5](02-syntax.md#245-test-declarations)) is not yet decided.
 
 ```kotlin
 fun firstNegative(xs: List<Int>): Int {

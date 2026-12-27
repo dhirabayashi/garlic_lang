@@ -46,6 +46,7 @@ This list names the section that defines each term of the specification. A term 
 | expose | [7.3](07-declarations.md#73-visibility) |  |
 | expression statement | [6.3.1](06-statements.md#631-permitted-expressions) |  |
 | extension function | [7.5.2](07-declarations.md#752-extension-functions) |  |
+| fails | [10.4.2](10-program-execution.md#1042-executing-tests) | of a test |
 | file class | [8.4.1](08-java-interop.md#841-file-classes) |  |
 | final | [7.7.1](07-declarations.md#771-kinds-of-classes) |  |
 | fits | [4.1](04-conversions.md#41-terms) |  |
@@ -91,6 +92,7 @@ This list names the section that defines each term of the specification. A term 
 | overflows | [4.5.2](04-conversions.md#452-integer-arithmetic) |  |
 | overrides | [7.7.5](07-declarations.md#775-overriding) |  |
 | panic | [9.2.1](09-error-handling.md#921-the-effect-of-a-panic) |  |
+| passes | [10.4.2](10-program-execution.md#1042-executing-tests) | of a test |
 | plain | [2.1](02-syntax.md#21-notation-and-terminals) | a plain identifier, as opposed to a quoted one |
 | parameter position | [8.4.7](08-java-interop.md#847-types-in-java) | for wildcards in Java types |
 | position | [8.1.3](08-java-interop.md#813-nullness) | of a type in a Java declaration |

@@ -359,7 +359,7 @@ The top-level functions and properties of a source file are static members of a 
 
 1. The name of the file class is formed from the name of the file without its extension: each character that cannot occur in a Java identifier is replaced by `_`; if the first character cannot begin a Java identifier, `_` is put before it; if the first character is one of `a` to `z`, it is changed to uppercase; and `Garlic` is appended. The functions of `util.gar` are in `UtilGarlic`, and those of `my-util.gar` in `My_utilGarlic`. The extension of source files is not decided yet, and `.gar` is used here only as an example.
 2. The annotation `@file:JvmName("Util")` gives the file class the name `Util` instead ([8.4.5](#845-jvmname-and-jvmoverloads)).
-3. A file without top-level functions and properties has no file class.
+3. A file without top-level functions and properties has no file class. Tests ([10.4.1](10-program-execution.md#1041-test-declarations)) do not count.
 4. It is a compile-time error if two file classes of a module, or a file class and a class, have the same qualified name. This happens, for example, if two files with the same name in different directories have the same package.
 
 ### 8.4.2 Classes and interfaces

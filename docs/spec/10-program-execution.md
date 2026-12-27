@@ -1,8 +1,6 @@
 # 10. Program execution
 
-This chapter specifies how a program starts and ends, and how its output can be buffered.
-
-This chapter is being written. The execution of tests ([2.4.5](02-syntax.md#245-test-declarations)) and the function `assert` are not written yet.
+This chapter specifies how a program starts and ends, how its output can be buffered, and how tests are executed.
 
 The following related topics are specified elsewhere: the initialization of top-level properties ([7.6.2](07-declarations.md#762-top-level-properties)), the class that contains the functions of a file ([8.4.1](08-java-interop.md#841-file-classes)), and the effect of a panic ([9.2.1](09-error-handling.md#921-the-effect-of-a-panic)). The functions for input and output, such as `println`, are part of the standard library.
 
@@ -91,7 +89,71 @@ fun main() {
 
 Apart from the time at which output appears, the order described in rule 3, and the cases in rule 5, the annotation does not change what the program does.
 
-## 10.3 Differences from Kotlin (informative)
+## 10.3 `assert`
+
+The standard library has two functions with the name `assert`. They are imported by default. The name of their package is not decided yet, as for `panic` ([9.2.2](09-error-handling.md#922-the-function-panic)).
+
+```kotlin
+fun assert(condition: Boolean)
+inline fun assert(condition: Boolean, message: () -> Any)
+```
+
+1. If `condition` is `true`, the call completes normally. If it is `false`, the call panics with a new `java.lang.AssertionError`, except as specified in rule 3.
+2. The condition is always checked. In particular, the option `-ea` of the `java` command, and whether the code belongs to a test, have no effect.
+3. `message` is called only if the condition is `false`. The message of the exception then contains its value, in the form that it has in a string template ([5.3](05-expressions.md#53-string-templates)). If the value is a `Throwable`, it is also the cause of the exception. If the call of `message` or the conversion of its value panics, or if a jump such as `return` leaves the block, this happens instead of the panic with an `AssertionError`.
+4. The message of the exception SHOULD also contain the source text of the argument for `condition`, and SHOULD show the values of its parts. The form is unspecified. A panic while the parts are converted to strings MUST NOT replace the `AssertionError`. Showing the parts is not possible if the function is called through a function value.
+5. After a call completes normally, the facts of the condition when it is `true` hold ([5.10.4](05-expressions.md#5104-facts-from-other-constructs)), as after `if !condition { panic("...") }`. The facts begin when the condition has been evaluated, so an assignment to a variable in the argument for `message` ends the facts about it. In the block of `message`, no facts of the condition hold. A call through a function value gives no facts.
+
+```kotlin
+fun average(xs: List<Int>, name: String?): String {
+    assert(xs.size > 0 && name != null) { "size: ${xs.size}, name: $name" }
+    return name + ": " + sum(xs) / xs.size         // name is a String here
+}
+```
+
+An `assert` is meant for conditions that are `false` only if the program has a mistake. A failure that a caller can be expected to handle is a value of a `Result` type ([chapter 9](09-error-handling.md)).
+
+## 10.4 Tests
+
+### 10.4.1 Test declarations
+
+A test declaration ([2.4.5](02-syntax.md#245-test-declarations)) consists of a name, which is the value of the string literal, and a body.
+
+1. The body is checked like that of a top-level function of the same file without parameters. It can therefore use the `private` declarations of the file.
+2. Two tests in one file MUST NOT have the same name.
+3. A test does not declare anything: it cannot be called or referred to, and its name does not conflict with that of any declaration.
+4. A `return` without an expression that leaves the body ends the test ([5.13](05-expressions.md#513-jump-expressions)). With an expression, it is a compile-time error, even if the expression has the type `Unit`. The name of a test is not a label for `return@L`.
+5. Postfix `?` is permitted wherever such a `return` is. An `Err` ends the test, and makes it fail, instead of being returned as in rule 2 of [9.1.2](09-error-handling.md#912-postfix-). Rule 5 there does not apply: the error can have any type. For rule 6 there, there is no constraint for the error type.
+
+A compiler checks the tests of a file whenever it compiles the file, and reports the errors in them. The class files of the program MUST NOT contain the tests, unless it is compiled in order to execute them. The names of the classes that are generated for tests are unspecified. They MUST NOT conflict with those of other classes.
+
+```kotlin
+private fun port(text: String): Result<Int, String> { ... }
+
+test "a port is a number" {
+    assert(port("80")? == 80)              // an Err makes the test fail
+}
+
+test "a port is not negative" {
+    assert(port("-1") is Err)
+}
+```
+
+### 10.4.2 Executing tests
+
+An implementation MUST provide a way to execute the tests of a program. Which files are included, and whether single tests can be selected, is determined by the tool. A run of the tests is executed as follows:
+
+1. The tests of a file are executed one after the other, in the order in which they are written. The order of the files, and whether the tests of different files are executed in different JVMs, is unspecified. In one JVM, two tests MUST NOT be executed at the same time. Main functions are not called.
+2. A test *passes* if its body completes normally or is ended by `return`. It *fails* if its body panics, with any exception, or if postfix `?` ends it.
+3. A test that fails does not prevent the others from being executed. This includes panics with a `StackOverflowError` or an `OutOfMemoryError`, unless the JVM cannot continue. Rule 7 then applies.
+4. For each test that fails, the implementation MUST report its name and the reason: the exception, or the error in the form that it has in a string template. If converting the error or the exception to a string panics, the name MUST still be reported. The implementation SHOULD also report the position in the source. What the tests do with `System.out` and `System.err`, such as replacing or closing them, MUST NOT prevent the report. Otherwise, the output is unspecified.
+5. Executing a test is not a use of the file in the sense of [7.6.2](07-declarations.md#762-top-level-properties). The top-level properties are initialized when a test first uses a function or property of the file as specified there. They are not initialized again for each test, so a test can observe what an earlier test in the same JVM has changed. The same applies to other state of the JVM, such as the system properties. If an initializer panics, so does every later use of the file, also in other tests.
+6. A panic in another thread does not make a test fail. The run ends after the last test, without waiting for other threads.
+7. The exit status of the command that executes the tests is 0 if all of them have been executed and have passed, and otherwise 1. In particular, it is 1 if the JVM ends before the last test has ended, for example because a test, or a thread that it has started, calls `System.exit(0)`. The remaining tests are then not executed, unless in another JVM. The code of the tests MUST NOT affect the exit status in any other way.
+
+To satisfy these rules, an implementation will usually execute the tests in a JVM of their own, and check from outside whether the run was complete. A test cannot be compiled to a method of the file class, because calling it would initialize the file.
+
+## 10.5 Differences from Kotlin (informative)
 
 | Topic | Kotlin | Garlic |
 | --- | --- | --- |
@@ -100,3 +162,7 @@ Apart from the time at which output appears, the order described in rule 3, and 
 | `main` with a parameter that is `private`, or has another JVM name by `@JvmName` | cannot start the program | can start the program |
 | buffering the output | the program wraps `System.out`, and flushes it | `@BufferedOutput` |
 | scripts | files with the extension `.kts` can contain statements at the top level | every program has a main function |
+| `assert` | by default, the condition is evaluated, but a failure is ignored, unless assertions are enabled with `-ea` | always checked, as with `check` in Kotlin |
+| smart casts after `assert` | no, but after `check` and `require` | yes |
+| exception of `check` and `assert` | `IllegalStateException` and `AssertionError` | `assert` throws an `AssertionError` |
+| tests | functions with an annotation of a library | test declarations |

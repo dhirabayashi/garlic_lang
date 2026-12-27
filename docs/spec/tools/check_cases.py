@@ -9,7 +9,9 @@ For each case (a level-3 heading), the script checks that:
 - a case with java blocks after the kotlin block has no "fun main", and
   "// error" in at most one java block, and then no "// prints:" or "// panics"
 - a block with "// error" has no "// prints:" and no "// panics"
-- "// prints:" appears only in a block with a main function, and is written exactly so
+- "// prints:" appears only in a block with a main function or tests, and is written exactly so
+- "// fails" appears only on the first line of a test, in a block without a main function
+  and without "// error". "// panics" does not appear in such a block with tests
 - a block has at most one "// panics"
 
 If a file has the section "## Rules covered", the script also checks that its
@@ -93,8 +95,8 @@ def check_file(f):
                 report(f, name, 'a java block must begin with "// file: "')
         at = kinds.index('kotlin')
         for _, b in blocks[:at]:
-            if any(re.search(r'//\s*(error|prints|panics)\b', l) for l in b):
-                report(f, name, 'a java block before the kotlin block must not have "// error", "// prints:", or "// panics"')
+            if any(re.search(r'//\s*((error|prints|panics)\b|fails$)', l) for l in b):
+                report(f, name, 'a java block before the kotlin block must not have "// error", "// prints:", "// panics", or "// fails"')
         if len(blocks) > at + 1:
             if 'fun main' in '\n'.join(blocks[at][1]):
                 report(f, name, 'a case with java blocks after the kotlin block must not have "fun main"')
@@ -119,8 +121,14 @@ def check_block(f, name, kind, code):
     panics = [l for l in code if re.search(r'//\s*panics\b', l)]
     if has_error and (prints or panics):
         report(f, name, 'a block with "// error" must not have "// prints:" or "// panics"')
-    if prints and main not in joined:
-        report(f, name, '"// prints:" needs a main function')
+    tests = kind == 'kotlin' and re.search(r'^test "', joined, re.M)
+    if prints and main not in joined and not tests:
+        report(f, name, '"// prints:" needs a main function or a test')
+    if panics and tests and main not in joined:
+        report(f, name, 'write "// fails" instead of "// panics" for a test')
+    fails = [l for l in code if re.search(r'//\s*fails$', l)]
+    if fails and (has_error or main in joined or any(not re.match(r'test ".*// fails$', l) for l in fails)):
+        report(f, name, '"// fails" is only permitted on the first line of a test, without "// error" and a main function')
     for l in prints:
         if not re.search(r'// prints: ', l):
             report(f, name, 'write "// prints: " exactly: ' + l.strip())
