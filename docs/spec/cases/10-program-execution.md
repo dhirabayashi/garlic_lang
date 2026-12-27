@@ -611,6 +611,507 @@ fun main() {
 }
 ```
 
+### assert-checks-its-condition
+
+Section: [10.3](../10-program-execution.md#103-assert), rules 1 to 3. The program is started without `-ea`.
+
+```java
+// file: p/Asserts.java
+package p;
+
+public class Asserts {
+    // calls f, and prints what it throws, and whether the message contains the given text
+    public static void show(String text, Runnable f) {
+        try {
+            f.run();
+            System.out.println("passed");
+        } catch (Throwable e) {
+            boolean found = e.getMessage() != null && e.getMessage().contains(text);
+            System.out.println(e.getClass().getSimpleName() + " " + found);
+        }
+    }
+}
+```
+
+```kotlin
+import p.Asserts
+
+fun message(): String {
+    println("message")
+    return "n is wrong"
+}
+
+fun main() {
+    val n = 1
+    Asserts.show("") { assert(n == 1) }    // prints: passed
+    Asserts.show("") { assert(n == 1) { message() } }      // prints: passed
+    Asserts.show("n is wrong") { assert(n == 2) { message() } }    // prints: message | AssertionError true
+    Asserts.show("5") { assert(n == 2) { 5 } }     // prints: AssertionError true
+    assert(n == 2)                         // panics
+    println("not reached")
+}
+```
+
+### assert-with-a-condition-that-panics
+
+Section: [10.3](../10-program-execution.md#103-assert), rule 1. The panic of the condition continues, and `message` is not called.
+
+```java
+// file: p/Asserts.java
+package p;
+
+public class Asserts {
+    // calls f, and prints what it throws, and whether the message contains the given text
+    public static void show(String text, Runnable f) {
+        try {
+            f.run();
+            System.out.println("passed");
+        } catch (Throwable e) {
+            boolean found = e.getMessage() != null && e.getMessage().contains(text);
+            System.out.println(e.getClass().getSimpleName() + " " + found);
+        }
+    }
+}
+```
+
+```kotlin
+import p.Asserts
+
+fun fails(): Boolean { panic("condition") }
+
+fun main() {
+    Asserts.show("condition") { assert(fails()) { println("message"); "text" } }   // prints: PanicException true
+}
+```
+
+### smart-casts-after-assert
+
+Section: [10.3](../10-program-execution.md#103-assert), rule 5, and [5.10.4](../05-expressions.md#5104-facts-from-other-constructs), rule 7.
+
+```kotlin
+fun f(s: String?, x: Any): Int {
+    assert(s != null && x is String)
+    return s.length + x.length
+}
+fun g(r: Result<Int, String>): Int {
+    assert(r is Ok) { "not an Ok" }
+    return r.value
+}
+fun h(s: String?): Int {
+    assert(!(s == null || s.length == 0))
+    return s.length
+}
+
+fun main() {
+    println(f("ab", "c"))                  // prints: 3
+    println(g(Ok(4)))                      // prints: 4
+    println(h("abc"))                      // prints: 3
+}
+```
+
+### a-message-of-assert-that-panics
+
+Section: [10.3](../10-program-execution.md#103-assert), rule 3.
+
+```java
+// file: p/Asserts.java
+package p;
+
+public class Asserts {
+    // calls f, and prints what it throws, and whether the message contains the given text
+    public static void show(String text, Runnable f) {
+        try {
+            f.run();
+            System.out.println("passed");
+        } catch (Throwable e) {
+            boolean found = e.getMessage() != null && e.getMessage().contains(text);
+            System.out.println(e.getClass().getSimpleName() + " " + found);
+        }
+    }
+}
+```
+
+```kotlin
+import p.Asserts
+
+class Bad {
+    override fun toString(): String = panic("text")
+}
+
+fun main() {
+    val n = 1
+    Asserts.show("block") { assert(n == 2) { panic("block") } }    // prints: PanicException true
+    Asserts.show("text") { assert(n == 2) { Bad() } }      // prints: PanicException true
+}
+```
+
+### assignments-in-an-argument-of-assert
+
+Section: [10.3](../10-program-execution.md#103-assert), rule 5. The second argument is evaluated after the condition, even if the condition is `true`.
+
+```kotlin
+fun f(c: Boolean, m: () -> Any): Int {
+    var s: String? = "a"
+    assert(s != null, if c { s = null; m } else { m })
+    return s.length                        // error: s can be null
+}
+```
+
+### assert-through-a-function-value
+
+Section: [10.3](../10-program-execution.md#103-assert), rule 5.
+
+```kotlin
+fun f(s: String?): Int {
+    val check: (Boolean) -> Unit = ::assert
+    check(s != null)
+    return s.length                        // error: s can be null
+}
+```
+
+### no-smart-casts-in-the-message-of-assert
+
+Section: [10.3](../10-program-execution.md#103-assert), rule 5.
+
+```kotlin
+fun f(s: String?) {
+    assert(s != null) { "length ${s.length}" }     // error: s can be null
+}
+fun g(s: String?): Int {
+    assert(s != null || 1 > 2)
+    return s.length                        // error: s can be null
+}
+```
+
+### another-function-with-the-name-assert
+
+Section: [10.3](../10-program-execution.md#103-assert), rule 5. The rule is only about the function of the standard library.
+
+```kotlin
+fun assert(condition: Boolean) { }
+
+fun f(s: String?): Int {
+    assert(s != null)
+    return s.length                        // error: this assert checks nothing
+}
+```
+
+### arguments-of-assert
+
+Section: [10.3](../10-program-execution.md#103-assert).
+
+```kotlin
+fun f(n: Int?) {
+    assert(n)                              // error: not a Boolean
+    assert(n != null, "message")           // error: the message is a function
+    assert(n != null) { "message" }        // OK
+    val s: String? = null
+    assert(n != null) { s }                // error: the message cannot be null
+}
+```
+
+### return-in-the-message-of-assert
+
+Section: [10.3](../10-program-execution.md#103-assert). The function is `inline`, so `return` leaves the enclosing function.
+
+```kotlin
+fun f(n: Int): Int {
+    assert(n > 0) { return -1 }
+    return n
+}
+
+fun main() {
+    println(f(5))                          // prints: 5
+    println(f(0))                          // prints: -1
+}
+```
+
+### tests-pass-and-fail
+
+Section: [10.4.2](../10-program-execution.md#1042-executing-tests), rules 1 to 3. A test that fails does not end the run.
+
+```kotlin
+fun load(name: String): Result<Int, String> = if name == "" { Err("no name") } else { Ok(name.length) }
+
+test "passes" {
+    println("first")                       // prints: first
+    assert(load("ab") == Ok(2))
+}
+test "a condition is false" {              // fails
+    println("second")                      // prints: second
+    assert(load("ab") == Ok(3))
+    println("not reached")
+}
+test "a panic" {                           // fails
+    panic("stop")
+}
+test "an error" {                          // fails
+    println("fourth")                      // prints: fourth
+    val n = load("")?
+    println("not reached")
+}
+test "an exception that is caught" {
+    assert(catching<PanicException> { panic("stop") } is Err)
+}
+test "an assertion that is caught" {
+    assert(catching<AssertionError> { assert(1 > 2) } is Err)
+}
+test "the last one" {
+    println(load("abc")?)                  // prints: 3
+}
+```
+
+### return-in-a-test
+
+Section: [10.4.1](../10-program-execution.md#1041-test-declarations), rule 4, and [10.4.2](../10-program-execution.md#1042-executing-tests), rule 2.
+
+```kotlin
+test "return" {
+    listOf(1, 2, 3).forEach {
+        if it == 2 { return }
+        println(it)                        // prints: 1
+    }
+    assert(1 > 2)
+}
+```
+
+### return-with-a-value-in-a-test
+
+Section: [10.4.1](../10-program-execution.md#1041-test-declarations), rule 4.
+
+```kotlin
+test "return" {
+    if 1 > 2 { return 5 }                  // error: a test has no value
+    if 1 > 2 { return Err("a") }           // error
+    if 1 > 2 { return Unit }               // error
+    if 1 > 2 { return }                    // OK
+    val f = fun(n: Int): Int { return n }  // OK: leaves only the anonymous function
+    assert(f(1) == 1)
+}
+test "label" {
+    return@label                           // error: the name of a test is not a label
+}
+```
+
+### errors-of-any-type-in-a-test
+
+Section: [10.4.1](../10-program-execution.md#1041-test-declarations), rule 5.
+
+```kotlin
+fun a(): Result<Int, String> = Ok(1)
+fun b(): Result<Int, Int> = Ok(2)
+
+test "two error types" {
+    assert(a()? + b()? == 3)
+}
+```
+
+### jumps-that-cannot-leave-a-test
+
+Section: [10.4.1](../10-program-execution.md#1041-test-declarations), rules 4 and 5.
+
+```kotlin
+fun later(f: () -> Unit) { f() }
+fun a(): Result<Int, String> = Ok(1)
+
+test "lambdas" {
+    later { return }                       // error: later is not an inline function
+    later { println(a()?) }                // error
+}
+```
+
+### statements-in-a-test
+
+Section: [10.4.1](../10-program-execution.md#1041-test-declarations), rule 1. The usual rules for the body of a function apply.
+
+```kotlin
+fun a(): Result<Int, String> = Ok(1)
+
+test "statements" {
+    a()                                    // error: the Result is not used
+    1 + 1                                  // error: it has no effect
+    undefined()                            // error
+}
+```
+
+### names-of-tests
+
+Section: [10.4.1](../10-program-execution.md#1041-test-declarations), rules 2 and 3. The name is the value of the literal.
+
+```kotlin
+fun first(): Int = 1
+
+test "first" { }                           // OK: not the name of a declaration
+test "second" { }
+test "sec\u006Fnd" { }                     // error: the same name
+test "Second" { }                          // OK
+```
+
+### a-test-cannot-be-called
+
+Section: [10.4.1](../10-program-execution.md#1041-test-declarations), rule 3.
+
+```kotlin
+test "first" { }
+
+fun f() {
+    first()                                // error: nothing with this name is declared
+}
+```
+
+### tests-use-private-declarations
+
+Section: [10.4.1](../10-program-execution.md#1041-test-declarations), rule 1.
+
+```kotlin
+private val limit = 3
+private fun twice(n: Int): Int = n * 2
+
+test "private declarations" {
+    println(twice(limit))                  // prints: 6
+}
+```
+
+### tests-share-the-top-level-properties
+
+Section: [10.4.2](../10-program-execution.md#1042-executing-tests), rule 5. The properties are initialized once, when they are first used.
+
+```kotlin
+val log = start()
+
+fun start(): Array<Int> {
+    println("start")
+    return arrayOf(0)
+}
+
+test "no use" {
+    println("no use")                      // prints: no use
+}
+test "first use" {
+    log[0] += 1                            // prints: start
+    println(log[0])                        // prints: 1
+}
+test "second use" {
+    log[0] += 1
+    println(log[0])                        // prints: 2
+}
+```
+
+### uses-that-do-not-initialize-a-file
+
+Section: [10.4.2](../10-program-execution.md#1042-executing-tests), rule 5, and [7.6.2](../07-declarations.md#762-top-level-properties). The test uses the file for the first time when it calls `r`.
+
+```kotlin
+val n = start()
+
+fun start(): Int {
+    println("start")
+    return 1
+}
+class C
+inline fun direct(): Int = 5
+inline val size: Int get() = 6
+fun f(): Int = n
+
+test "uses" {
+    C()
+    println(direct())                      // prints: 5
+    println(size)                          // prints: 6
+    val r = ::f
+    println("reference")                   // prints: reference
+    println(r())                           // prints: start | 1
+}
+```
+
+### tests-of-a-file-whose-initialization-panics
+
+Section: [10.4.2](../10-program-execution.md#1042-executing-tests), rule 5.
+
+```kotlin
+val n: Int = panic("no value")
+fun f(): Int = 1
+
+test "no use" {
+    println("no use")                      // prints: no use
+}
+test "first use" {                         // fails
+    println(f())
+}
+test "second use" {                        // fails
+    println(f())
+}
+test "a use whose panic is caught" {
+    assert(catching<Throwable> { f() } is Err)
+}
+```
+
+### a-panic-in-another-thread-of-a-test
+
+Section: [10.4.2](../10-program-execution.md#1042-executing-tests), rule 6.
+
+```kotlin
+test "a thread" {
+    val t = Thread { panic("in the thread") }
+    t.start()
+    t.join()
+    println("end")                         // prints: end
+}
+```
+
+### tests-are-not-executed-by-the-program
+
+Section: [10.4.1](../10-program-execution.md#1041-test-declarations). When the program is started, the tests are not executed.
+
+```kotlin
+fun main() {
+    println("main")                        // prints: main
+}
+
+test "not executed" {
+    println("test")
+}
+```
+
+### tests-are-checked-in-a-normal-build
+
+Section: [10.4.1](../10-program-execution.md#1041-test-declarations).
+
+```kotlin
+fun main() { }
+
+test "an error" {
+    undefined()                            // error: tests are checked even if they are not executed
+}
+```
+
+### tests-are-not-in-the-class-files
+
+Section: [10.4.1](../10-program-execution.md#1041-test-declarations). A file that has only classes and tests has no file class ([8.4.1](../08-java-interop.md#841-file-classes), rule 3).
+
+```kotlin
+class C {
+    fun f(): Int = 1
+}
+
+test "f" {
+    assert(C().f() == 1)
+}
+```
+
+```java
+// file: Test.java
+public class Test {
+    public static void main(String[] args) {
+        try {
+            Class.forName("CaseGarlic");
+            System.out.println("found");
+        } catch (ClassNotFoundException e) {
+            System.out.println("no file class");   // prints: no file class
+        }
+    }
+}
+```
+
 ## Rules covered
 
 | Rule | Cases |
@@ -642,3 +1143,23 @@ fun main() {
 | 10.2 rule 4: when the buffer is written out, and that this does not block the end | `when-buffered-output-is-written` |
 | 10.2 rule 5: output that can be lost | not checked: nothing is required |
 | 10.2 rule 6: another stream | `buffered-output-of-another-stream` |
+| 10.3 rule 1: the condition | `assert-checks-its-condition`, `assert-with-a-condition-that-panics`, `arguments-of-assert` |
+| 10.3 rule 2: always checked | `assert-checks-its-condition` |
+| 10.3 rule 3: `message` | `assert-checks-its-condition`, `a-message-of-assert-that-panics`, `return-in-the-message-of-assert` |
+| 10.3 rule 4: the source text and the values of the parts SHOULD be shown | not checked: it is not required |
+| 10.3 rule 5, 5.10.4 rule 7: smart casts | `smart-casts-after-assert`, `no-smart-casts-in-the-message-of-assert`, `assignments-in-an-argument-of-assert`, `assert-through-a-function-value`, `another-function-with-the-name-assert` |
+| 10.4.1 rule 1: the body | `statements-in-a-test`, `tests-use-private-declarations` |
+| 10.4.1 rules 2 and 3: names | `names-of-tests`, `a-test-cannot-be-called` |
+| 10.4.1 rule 4, 5.13 rule 1: `return` | `return-in-a-test`, `return-with-a-value-in-a-test`, `jumps-that-cannot-leave-a-test` |
+| 10.4.1 rule 5: postfix `?` | `tests-pass-and-fail`, `errors-of-any-type-in-a-test`, `jumps-that-cannot-leave-a-test` |
+| 10.4.1: tests are always checked | `tests-are-checked-in-a-normal-build` |
+| 10.4.1: tests are not in the class files of the program | `tests-are-not-executed-by-the-program`, `tests-are-not-in-the-class-files`. That there is no other class for them is not checked: its name is unspecified |
+| 10.4.2 rule 1: the order in a file | `tests-pass-and-fail`, `tests-share-the-top-level-properties` |
+| 10.4.2 rule 1: several files | not checked: needs several files |
+| 10.4.2 rule 1: main functions are not called | not checked: a block with a main function is not executed as a run of its tests |
+| 10.4.2 rule 2: passing and failing | `tests-pass-and-fail`, `return-in-a-test` |
+| 10.4.2 rule 3: the others are executed | `tests-pass-and-fail` |
+| 10.4.2 rule 4: the report | not checked: its form depends on the implementation |
+| 10.4.2 rule 5, 7.6.2: initialization | `uses-that-do-not-initialize-a-file`, `tests-share-the-top-level-properties`, `tests-of-a-file-whose-initialization-panics` |
+| 10.4.2 rule 6: other threads | `a-panic-in-another-thread-of-a-test` |
+| 10.4.2 rule 7: the exit status, and ending the JVM in a test | not checked: the command that executes the tests depends on the implementation |
