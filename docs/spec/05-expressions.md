@@ -204,12 +204,12 @@ Wherever the constructors of a class `f` are candidates, and `f` is instead an i
 A candidate is *applicable* if:
 
 1. the arguments can be assigned to its parameters by the rules in [5.5.1](#551-arguments-and-parameters);
-2. if type arguments are written, their number is equal to that of the type parameters, and they satisfy the bounds;
+2. if type arguments are written, their number is equal to that of the type parameters, except for the function `catching` ([9.4.1](09-error-handling.md#941-the-function-catching)), and they satisfy the bounds;
 3. if it is an extension, the type of the receiver is a subtype of its receiver type;
 4. each argument is assignable to the type of its parameter, where [8.2.3](08-java-interop.md#823-methods-and-constructors) gives an additional rule for the type arguments in the parameter types of Java methods; and
 5. the candidate is visible at the call (chapter 7).
 
-If the candidate is generic and no type arguments are written, conditions 3 and 4 and the bounds are satisfied if the constraints that the receiver and the arguments give by [5.6](#56-type-argument-inference) do not contradict each other. It is not necessary that they determine every type argument. After the candidate has been selected, inference is completed with the expected type and the bodies of lambdas, and it is a compile-time error if that fails. No other candidate is then tried.
+If the candidate is generic and no type arguments are written, or only that of `catching`, conditions 3 and 4 and the bounds are satisfied if the constraints that the receiver and the arguments give by [5.6](#56-type-argument-inference) do not contradict each other. It is not necessary that they determine every type argument. After the candidate has been selected, inference is completed with the expected type and the bodies of lambdas, and it is a compile-time error if that fails. No other candidate is then tried.
 
 The receiver of a call is never converted, as in Kotlin. In particular, an extension of `Int` is not applicable to an `Int32`. Write `x.toInt().f()`. An integer literal as a receiver has the type `Int`.
 
@@ -269,11 +269,13 @@ After a call of type `Nothing`, the code that follows it cannot be reached. An i
 
 ## 5.6 Type argument inference
 
-If a generic function or constructor is called without type arguments, they are inferred. Either all the type arguments are written, or none.
+If a generic function or constructor is called without type arguments, they are inferred. Either all the type arguments are written, or none. The only exception is the function `catching` ([9.4.1](09-error-handling.md#941-the-function-catching)).
 
 1. **Constraints.** For an extension, the type of the receiver MUST be a subtype of the receiver type of the function. For each argument with the type `A` and the parameter type `P`, in which the type parameters `T1, …, Tn` of the function occur, `A` MUST be assignable to `P`. This gives constraints of the forms `S <: Ti`, `Ti <: S`, and `Ti = S`. The upper bounds of the type parameters give further constraints.
 2. **Expected type.** If the call has an expected type `R`, the constraint that the return type is a subtype of `R` is added. If no solution exists with this constraint, it is omitted, and the type of the call is checked against `R` after inference, which permits widening of the result.
 3. **Lambdas.** A lambda literal whose parameter types are not all known does not give constraints at first. When the type parameters that occur in its parameter types have been determined from the other arguments, its body is checked, and the type of its value gives a constraint for the return type in `P`. Lambdas are processed from left to right. Callable references that could denote several functions, or a generic function, are treated in the same way.
+
+   If the return type in `P` is a type parameter `Ti` that has a constraint `Ti = S` or `Ti <: S`, other than those that come from its bounds, and `S` contains no type parameter that is not yet determined, the body is checked as if `S` were the expected return type ([5.14.2](#5142-the-body)). The values MUST therefore be assignable to `S`, and can be widened, and they are discarded if `S` is `Unit`. The type of the value after this conversion, or `Unit`, gives the constraint. For an `if` without an `else` branch ([5.11](#511-if-expressions)), the return type still counts as one that is to be inferred from the body, unless `S` is `Unit`.
 4. **Solution.** Each `Ti` is determined as follows:
    - If there is a constraint `Ti = S`, it is `S`.
    - Otherwise, if there are constraints `S1 <: Ti, …, Sk <: Ti`, it is the common supertype of `S1, …, Sk` ([3.13](03-types.md#313-common-supertype)).
@@ -294,6 +296,7 @@ listOf(list.size(), 0)                // List<Int>: the Int32 is widened
 val ys: List<Int> = listOf(list.size())   // T = Int: the Int32 is widened
 val e = emptyList()                   // error: T cannot be inferred
 val s: List<String> = emptyList()     // T = String
+val n: Int = run { list.size() }      // the body has the expected type Int, so its value is widened
 xs.map { "$it" }                      // T = Int32, from the receiver; R = String, from the body of the lambda
 ```
 

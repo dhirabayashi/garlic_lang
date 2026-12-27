@@ -412,10 +412,12 @@ when val r = loadConfig("app.conf") {
 Garlic は `try` / `catch` 構文を持たない。Java の例外は、標準関数 `catching` で境界で `Result` に変換する。
 
 ```kotlin
-val r: Result<String, IOException> = catching<IOException> { Files.readString(p) }
+// 注釈のない Java の戻り値は T? なので、!! を付ける
+val r: Result<String, IOException> = catching<IOException> { Files.readString(p)!! }
 ```
 
-- チェック例外を宣言した Java メソッドを `catching` の外で呼ぶと警告を出す。設定でエラーにもできる
+- `E` のインスタンスである例外だけを `Err` にし、ほかの例外はそのまま伝える。`RuntimeException` や `Throwable` を書けば panic も受け止められるが、ふつうのエラー処理には使わない
+- チェック例外を宣言した Java のメソッドやコンストラクタを、その例外を受け止める `catching` の外で使うと警告を出す(同じ例外を宣言した Java のメソッドの実装の中を除く)。設定でエラーにもできる
 - 非チェック例外(`RuntimeException` 系)はバグ扱いとし、検査しない
 - 失敗し得る標準ライブラリの API は、原則 `Result` か `T?` を返す。よく使う Java API の代わりになる関数を `Result` で用意し、`catching` を書く機会を減らす
 
@@ -1218,6 +1220,10 @@ JVM の仕様上の上限(超えるとクラスファイルとして不正)と�
 - [x] 非 null の引数は、`private` 以外の関数・コンストラクタ・setter と、関数値の呼び出しの入口で、本体やスーパークラスのコンストラクタより先に検査する。Java の引数の型のワイルドカードの付け方、アノテーションの適用先の検査も Kotlin に合わせる(細かな違いは仕様書 8.5 の表)。2026-12-27 決定(詳細は仕様書第 8 章)
 - [x] Java の実装が返した null の扱いは、呼び出しの型(型引数の代入後)が基本型なら、値を使わなくても panic、`Nothing` なら戻った時点で panic、`Unit` なら常に `Unit` とする。null 性の注釈と、保存先のメソッドがないアクセサへのアノテーションは、Garlic の宣言に書くとコンパイルエラーにする。2026-12-27 決定(詳細は仕様書第 8 章)
 - [x] 戻り値の型を省略した式本体の関数では、ラムダの中からその関数を抜ける `return` と後置 `?` もコンパイルエラーにする(`fun f() = run { return 1 }` など)。Kotlin は型を推論できる場合に許すが、規則を簡単にするため。2026-12-27 決定(詳細は仕様書第 5 章)
+- [x] `catching<E> { ... }` は、エラーの型だけを書き、成功の型はブロックから推論する。型引数の一部だけを書けるのは `catching` だけとする。2026-12-27 決定(詳細は仕様書第 9 章)
+- [x] `catching` の `E` には `Throwable` のどのサブタイプも書ける。その型の例外だけを `Err` にし、ほかはそのまま伝える。`RuntimeException` や `Throwable` を書けば panic も受け止める。2026-12-27 決定(詳細は仕様書第 9 章)
+- [x] チェック例外を宣言した Java のメソッドとコンストラクタを使うと、コンパイラは必ず警告する。`catching` で受け止めている場合と、同じ例外を宣言した Java のメソッドの実装の中を除く。`use` が呼ぶ `close()` も対象だが、`AutoCloseable` 自体の `close()` は除く。`@Suppress` で抑えられる。2026-12-27 決定(詳細は仕様書第 9 章)
+- [x] ジェネリック関数の呼び出しに期待される型があれば、それをラムダの本体にも伝える(`val n: Int = run { list.size() }` で `Int32` が広がる)。`Unit` が期待されれば値を捨てる。Kotlin と同じ。2026-12-27 決定(詳細は仕様書第 5 章)
 - [ ] `test` ブロックの本体で `return` と後置 `?` を使えるか(第 10 章で決める)
 - [ ] 関数型(`Function1` 等)・`Unit`・`Result`・`PanicException`・コレクションの Java でのパッケージ名と、引数が 22 個を超える関数型のインターフェース
 - [ ] `Result` を Java から扱いやすくするメソッドを用意するか

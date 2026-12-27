@@ -2,8 +2,6 @@
 
 This chapter specifies how a program handles failures. A failure that a caller can be expected to handle is a value of a `Result` type ([3.7](03-types.md#37-result)). A mistake in the program, such as an index out of range, is a panic.
 
-This chapter is being written. The conversion of Java exceptions with `catching` is not written yet.
-
 The following related topics are specified elsewhere: the types `Result`, `Ok`, and `Err` ([3.7](03-types.md#37-result)), the syntax of the `else` clause and of postfix `?` ([2.6.5](02-syntax.md#265-the-else-clause), [2.6.6](02-syntax.md#266-postfix-expressions)), jump expressions ([5.13](05-expressions.md#513-jump-expressions)), and unused results ([6.3.2](06-statements.md#632-unused-results)).
 
 ## 9.1 Operators on `Result`
@@ -90,15 +88,15 @@ for line in lines {
 
 ### 9.2.1 The effect of a panic
 
-A *panic* is a failure from which the program does not recover. On the JVM, it is an exception that is thrown, an instance of `java.lang.Throwable`. Conversely, every exception that is thrown while a Garlic program is executed is a panic, whatever its class, including a checked exception that a Java method throws, a `StackOverflowError`, and an `OutOfMemoryError`.
+A *panic* is a failure from which a program normally does not recover. On the JVM, it is an exception that is thrown, an instance of `java.lang.Throwable`. Conversely, every exception that is thrown while a Garlic program is executed is a panic, whatever its class, including a checked exception that a Java method throws, a `StackOverflowError`, and an `OutOfMemoryError`.
 
 1. The expression that panics completes abruptly ([5.1.1](05-expressions.md#511-order-of-evaluation)), and so does everything that contains it: the remaining parts of the expression, the statements after it, and the rest of the function are not executed. The panic then continues in the caller in the same way, at the call of the function.
 2. The effects of what was executed before the panic remain. They are not undone.
-3. When a panic leaves the block of `use`, the resource is closed ([9.3](#93-cleaning-up-with-use)). When it leaves the initializer of a file or a class, it is replaced as specified in the last row of the table in [9.2.3](#923-panics-of-the-language). Java code that calls Garlic code can catch it.
+3. When a panic leaves the block of `use`, the resource is closed ([9.3](#93-cleaning-up-with-use)). When it leaves the block of `catching` ([9.4.1](#941-the-function-catching)), it can be converted. When it leaves the initializer of a file or a class, it is replaced as specified in the last row of the table in [9.2.3](#923-panics-of-the-language). Java code that calls Garlic code can catch it.
 4. If a panic leaves the function that was called first in a thread, such as `main`, or if the initialization of the file that contains `main` panics, the thread ends as with any uncaught exception in Java ([JLS 11.3](https://docs.oracle.com/javase/specs/jls/se25/html/jls-11.html#jls-11.3)). Unless the program has set another handler, the exception and its stack trace are printed to `System.err`. Other threads are not affected. If the thread is the one that executes `main`, the exit status of the program is 1, unless it is ended by a call such as `System.exit`.
 5. The JVM methods of Garlic declarations have no `throws` clause, even if they can panic with a checked exception, or override a Java method that has one. Java code can therefore catch a checked exception by its class only where it calls the method through a Java type that declares the exception, and a Java method that overrides a Garlic function cannot declare one.
 
-Garlic code does not catch panics in order to handle errors. How `catching` treats them is not specified yet.
+Garlic code can stop a panic only with `catching` ([9.4.1](#941-the-function-catching)), which converts exceptions of a given class into a `Result`.
 
 ### 9.2.2 The function `panic`
 
@@ -184,7 +182,77 @@ fun update(lock: java.util.concurrent.locks.Lock) {
 }
 ```
 
-## 9.4 Differences from Kotlin (informative)
+## 9.4 Java exceptions
+
+### 9.4.1 The function `catching`
+
+The standard library has the following function, which converts exceptions into a `Result`. It is imported by default.
+
+```kotlin
+inline fun <reified E : Throwable, T> catching(block: () -> T): Result<T, E>
+```
+
+1. A call of this function MUST have exactly one type argument, which is `E`, as in `catching<IOException> { ... }`. `T` is not written. The call is treated by [5.5.3](05-expressions.md#553-applicable-candidates) and [5.6](05-expressions.md#56-type-argument-inference) like one without type arguments, with the further constraint that `E` is the type that is written. This is an exception to the rules for all other functions: a call without type arguments, or with two, is a compile-time error.
+2. The block is called once. If it completes normally with the value `v`, or is ended by `return@catching v`, the value of the call is `Ok(v)`.
+3. If the block panics with an exception that is an instance of `E`, the value of the call is `Err(x)`, where `x` is this exception itself. Any other panic continues, and the call has no value.
+4. `E` can be any type that satisfies the bound and is permitted for a reified type parameter ([3.8.4](03-types.md#384-reified-type-parameters)), so it can be a reified type parameter itself, but not `Nothing`. `catching<RuntimeException>` and `catching<Throwable>` therefore also convert the panics of the language ([9.2.3](#923-panics-of-the-language)) and of the function `panic`.
+5. Because `catching` is `inline`, `return` without a label, `break`, `continue`, and postfix `?` in the block act on the enclosing function or loop. These and all other jumps to a target outside the block are not panics, so they leave the call without giving it a value. An `Err` that is the value of the block is an ordinary value, and gives `Ok(Err(...))`.
+6. Only what is executed during the call is converted. If the block gives a function value that panics when it is called later, that panic is not converted.
+
+The conversion is meant for exceptions with which Java code reports an expected failure, such as `IOException` or `NumberFormatException`, and for places where a program has to survive a mistake in one of its parts, such as a server that handles requests. It is not meant for handling the errors of Garlic code, which are values of a `Result` type.
+
+```kotlin
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.Path
+
+fun read(path: Path): Result<String, IOException> =
+    catching<IOException> { Files.readString(path)!! }   // without annotations, the result is a String?
+
+fun parse(s: String): Int? {
+    return catching<NumberFormatException> { java.lang.Long.parseLong(s) } else { null }
+}
+
+fun firstLine(path: Path): Result<String, IOException> {
+    val line = catching<IOException> {
+        Files.newBufferedReader(path)!!.use { it.readLine() }    // also converts an exception of close()
+    }?
+    return Ok(line ?: "")
+}
+
+fun next(input: java.io.InputStream): Result<Int, IOException> =
+    catching<IOException> { input.read() }               // the Int32 is widened to the expected Int
+```
+
+### 9.4.2 Checked exceptions
+
+A *checked exception* is `java.lang.Throwable` or a subclass of it, except `RuntimeException`, `Error`, and their subclasses ([JLS 11.1.1](https://docs.oracle.com/javase/specs/jls/se25/html/jls-11.html#jls-11.1.1)).
+
+An implementation MUST warn about each use of a Java method or constructor that declares a checked exception `X` in its `throws` clause, unless the exception is handled at that place. If `X` is a type parameter, the type that is substituted for it in the use takes its place. If that is a type parameter or a captured type, its upper bounds decide whether it is a checked exception. `Nothing` is not one. Nullability is ignored in this section: the non-null part of each type is used.
+
+1. Every use counts, whatever its syntax. Besides calls, this includes an access to a property that calls a getter or a setter ([8.2.4](08-java-interop.md#824-getters-and-setters)), an operator, the implicit calls in a `for` loop and in destructuring, and a constructor of a class that calls a constructor of its superclass, with or without `super(...)`. `super.clone()` by rule 3 of [8.3.4](08-java-interop.md#834-methods-with-the-same-signature) is not a use of a Java method in this sense.
+2. A callable reference to a Java method or constructor, or to a property that calls a getter, is treated like a lambda literal that calls it.
+3. A call of `use` ([9.3](#93-cleaning-up-with-use)) also counts as a call of the method `close()` of the static type of the resource, unless that method is the one that is declared in `java.lang.AutoCloseable` itself. That method declares `Exception`, which says nothing about the resource. If a static type has several methods that a call could mean, none of which overrides the others, for example `close()` of two interfaces, an exception counts only if each of them declares it or a supertype of it, as in Java.
+4. The exception is *handled* if one of the following is true:
+   - The use is in the block of a call `catching<E> { ... }`, and `X` is a subtype of `E`.
+   - The innermost function that contains the use overrides a Java method that declares a supertype of `X` in its `throws` clause, or is a lambda literal or an anonymous function that is converted to a Java interface ([5.14.4](05-expressions.md#5144-sam-conversion)) whose method declares it, such as `java.util.concurrent.Callable`. Type parameters in the clause are replaced by the type arguments of the supertype or interface. A function that overrides a Garlic function also overrides the Java methods that this function overrides. Of the Java methods that are overridden, those that are themselves overridden by another of them do not count, and if several remain, each MUST declare a supertype of `X`. A `close()` that overrides that of `java.io.Closeable` is therefore not permitted more than an `IOException` by `AutoCloseable`.
+5. For rule 4, a lambda literal, an anonymous function, or a callable reference that is passed directly to an inlined parameter ([7.5.6](07-declarations.md#756-inline-functions)) belongs to the function that contains it. Everything else that can be executed later is a boundary: any other lambda or function, the default value of a parameter, and a class declaration, including its property initializers, its `init` blocks, and the arguments for its superclass. A `catching` or a function outside a boundary does not handle an exception inside it.
+6. The rules apply to the program as it is written, before `inline` functions are expanded. If an `inline` function of the program calls its parameter in a `catching`, this does not handle the exceptions in a lambda that is passed to it.
+
+The warning can be turned off with `@Suppress` ([7.11.1](07-declarations.md#7111-suppress)). It SHOULD name the exception, and suggest `catching`. An implementation MAY have a setting that treats it as an error. Exceptions that are not checked cause no warning, and neither does a call of a Garlic function, because it has no `throws` clause. This includes a function that handles an exception only because it overrides a Java method: if Garlic code calls it by its Garlic type, the exception can arrive without a warning.
+
+A warning does not change the meaning of the program: if the exception is thrown, it is a panic ([9.2.1](#921-the-effect-of-a-panic)).
+
+```kotlin
+fun size(path: Path): Int = Files.size(path)             // warning: IOException
+fun delete(paths: List<Path>): Result<Unit, IOException> =
+    catching<IOException> { paths.forEach { Files.delete(it) } }     // no warning
+fun later(path: Path): Result<Runnable, IOException> =
+    catching<IOException> { Runnable { Files.delete(path) } }        // warning: executed later
+val task = java.util.concurrent.Callable<Int> { Files.size(Path.of("a")) }     // no warning
+```
+
+## 9.5 Differences from Kotlin (informative)
 
 | Topic | Kotlin | Garlic |
 | --- | --- | --- |
@@ -196,3 +264,6 @@ fun update(lock: java.util.concurrent.locks.Lock) {
 | cleaning up | `try` and `finally`, or `use` | `use` |
 | an exhaustive `when` without a matching entry | `NoWhenBranchMatchedException`; for `null` in spite of the type, that or a `NullPointerException` | `MatchException`; for `null`, always a `NullPointerException` |
 | a function with the return type `Nothing` that returns, because it is written in Java | `KotlinNothingValueException` | `NullPointerException` |
+| converting exceptions | `try` and `catch`, or `runCatching`, which catches every `Throwable` | `catching<E>`, which catches only instances of `E` |
+| type arguments | all or none are written, or `_` stands for one that is inferred | all or none are written, except that a call of `catching` has only the error type |
+| checked exceptions of Java methods | not reported | a warning, unless the exception is handled |

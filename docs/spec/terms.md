@@ -17,6 +17,7 @@ This list names the section that defines each term of the specification. A term 
 | capture | [3.8.3](03-types.md#383-projections) |  |
 | captured type | [3.8.3](03-types.md#383-projections) |  |
 | character | [1.1](01-lexical-structure.md#11-source-text) |  |
+| checked exception | [9.4.2](09-error-handling.md#942-checked-exceptions) |  |
 | comments | [1.2](01-lexical-structure.md#12-tokens) |  |
 | common supertype | [3.13](03-types.md#313-common-supertype) |  |
 | completes abruptly | [5.1.1](05-expressions.md#511-order-of-evaluation) |  |
@@ -50,6 +51,7 @@ This list names the section that defines each term of the specification. A term 
 | fixed-width | [4.1](04-conversions.md#41-terms) |  |
 | floating-point types | [4.1](04-conversions.md#41-terms) |  |
 | getter | [7.6.1](07-declarations.md#761-backing-fields-and-accessors) |  |
+| handled | [9.4.2](09-error-handling.md#942-checked-exceptions) | a checked exception |
 | hides | [6.2.2](06-statements.md#622-scope) | one declaration hides another |
 | in | [3.8.2](03-types.md#382-declaration-site-variance) | an *in* position, for variance |
 | inlined parameters | [7.5.6](07-declarations.md#756-inline-functions) |  |
