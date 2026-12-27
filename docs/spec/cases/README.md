@@ -4,7 +4,7 @@ Each file in this directory collects example programs for one chapter of the spe
 
 ## Format
 
-Each case is a level-3 heading with a name, a line `Section:` that links to the rules it checks, and one code block of Garlic, marked `kotlin`. The Garlic file is named `case`, with the extension of Garlic source files, so that its file class is `CaseGarlic` ([8.4.1](../08-java-interop.md#841-file-classes)).
+Each case is a level-3 heading with a name, a line `Section:` that links to the rules it checks, and one code block of Garlic, marked `kotlin`. The Garlic file is named `case.grlc`, so that its file class is `CaseGarlic` ([8.4.1](../08-java-interop.md#841-file-classes)).
 
 A case can also have code blocks of Java, marked `java`, before the Garlic block. Each begins with a line `// file: ` and the path of the file, such as `// file: p/Names.java`. The Java files are compiled with `javac` before the Garlic file, and their classes are on the class path of the Garlic file. The annotations of JSpecify (`org.jspecify.annotations`), JetBrains (`org.jetbrains.annotations`), and JSR-305 (`javax.annotation`) are on the class path of both. The comments described below do not apply to these blocks.
 

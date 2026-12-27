@@ -357,7 +357,7 @@ This section specifies the JVM classes, methods, and fields that Java code can u
 
 The top-level functions and properties of a source file are static members of a JVM class in the package of the file, the *file class*.
 
-1. The name of the file class is formed from the name of the file without its extension: each character that cannot occur in a Java identifier is replaced by `_`; if the first character cannot begin a Java identifier, `_` is put before it; if the first character is one of `a` to `z`, it is changed to uppercase; and `Garlic` is appended. The functions of `util.gar` are in `UtilGarlic`, and those of `my-util.gar` in `My_utilGarlic`. The extension of source files is not decided yet, and `.gar` is used here only as an example.
+1. The name of the file class is formed from the name of the file without its extension: each character that cannot occur in a Java identifier is replaced by `_`; if the first character cannot begin a Java identifier, `_` is put before it; if the first character is one of `a` to `z`, it is changed to uppercase; and `Garlic` is appended. The functions of `util.grlc` are in `UtilGarlic`, and those of `my-util.grlc` in `My_utilGarlic`. The extension of source files is `.grlc`.
 2. The annotation `@file:JvmName("Util")` gives the file class the name `Util` instead ([8.4.5](#845-jvmname-and-jvmoverloads)).
 3. A file without top-level functions and properties has no file class. Tests ([10.4.1](10-program-execution.md#1041-test-declarations)) do not count.
 4. It is a compile-time error if two file classes of a module, or a file class and a class, have the same qualified name. This happens, for example, if two files with the same name in different directories have the same package.
@@ -385,7 +385,7 @@ The visibility in Java is:
 ### 8.4.3 Functions and constructors
 
 1. A function is a method with the same name. A top-level function is a static method of the file class, and a member is an instance method, which is `final` unless it is open ([7.7.5](07-declarations.md#775-overriding)) or a member of an interface. The types of the parameters and the return value are specified in [8.4.7](#847-types-in-java).
-2. An extension function has its receiver as the first parameter. `fun String.shout(n: Int)` in `util.gar` is called as `UtilGarlic.shout(s, n)`.
+2. An extension function has its receiver as the first parameter. `fun String.shout(n: Int)` in `util.grlc` is called as `UtilGarlic.shout(s, n)`.
 3. A `vararg` parameter that is the last parameter is a variable arity parameter in Java. Any other `vararg` parameter is an array.
 4. Default values cannot be used from Java: all the arguments are passed, unless the function has `@JvmOverloads` ([8.4.5](#845-jvmname-and-jvmoverloads)). As an exception, if the primary constructor of a class has at least one parameter, has a default value for every parameter, and is not `private`, the class also has a constructor without parameters with the same visibility, as in Kotlin. This does not apply if the class declares such a constructor itself, or if `@JvmOverloads` already generates it.
 5. The *JVM name* of a function is the first of the following that applies. The JVM name of an accessor is determined in the same way, separately for the getter and the setter, from the visibility of the accessor and with the name given by rule 2 of [8.4.4](#844-properties):
@@ -405,7 +405,7 @@ The visibility in Java is:
 5. Accessors can conflict with functions, as specified in [8.4.6](#846-conflicts-between-jvm-methods).
 
 ```kotlin
-// util.gar
+// util.grlc
 package app
 
 const val LIMIT = 100
@@ -596,7 +596,7 @@ An annotation without `@Target` is applicable wherever the table does not say ot
 | `java.util.List<String>` for a Java parameter `List<String>` without annotations | accepted, because the type argument is a platform type | accepted, although the parameter is a `java.util.List<String?>?` |
 | parameter of an override of a Java method without annotations | nullable or non-null, as declared | the same. For a supertype `Consumer<String?>`, `String` is permitted too |
 | return type `String` of an abstract function, implemented by an inherited Java method without annotations | accepted | compile-time error: the class must override the method |
-| class of the top-level declarations of `util.kt` or `util.gar` | `UtilKt` | `UtilGarlic` |
+| class of the top-level declarations of `util.kt` or `util.grlc` | `UtilKt` | `UtilGarlic` |
 | a member with the JVM name and parameter types of an inherited method, but another return type, such as a property `` `class` `` | permitted | compile-time error |
 | inheriting a function `getSize()` with an implementation and a property `size` from different supertypes | not always reported | compile-time error |
 | annotation on a property, without a use-site target | on the parameter, the property, or the field. On the property, it is stored on a synthetic method | on the parameter and the field, or on the getter if there is no field |
