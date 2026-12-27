@@ -48,4 +48,4 @@ The files are named after the chapters:
 | 6 | [06-statements.md](06-statements.md) |
 | 7 | [07-declarations.md](07-declarations.md) |
 | 8 | [08-java-interop.md](08-java-interop.md) |
-| 9 | [09-error-handling.md](09-error-handling.md) (9.1) |
+| 9 | [09-error-handling.md](09-error-handling.md) (without `catching`) |

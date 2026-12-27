@@ -2,7 +2,9 @@
 
 These cases check chapter [9](../09-error-handling.md). The format is described in [README.md](README.md).
 
-The cases use `listOf`, `List.forEach`, `List.map`, and `run`, which are `inline` functions of the standard library except for `listOf`.
+The cases use `listOf`, `List.forEach`, `List.map`, `run`, and `arrayOf` of the standard library. `forEach`, `map`, and `run` are `inline` functions.
+
+Many cases about panics contain a Java class `Panics` or `Kind`, whose method `show` calls a function and prints the exception that it throws, because the comment `// panics` does not tell the class of the exception. The class `Kind` prints the class named in the table of [9.2.3](../09-error-handling.md#923-panics-of-the-language), of which the exception can be an instance of a subclass.
 
 ### propagate-an-error
 
@@ -901,6 +903,1194 @@ fun f(r: Result<Int, String>): String {
 }
 ```
 
+### a-panic-leaves-every-caller
+
+Section: [9.2.1](../09-error-handling.md#921-the-effect-of-a-panic), rules 1 and 4. The panic is not caught, so it ends the program.
+
+```kotlin
+fun inner(n: Int): Int {
+    if n == 2 { panic("two") }
+    println("inner $n")
+    println("inner ends")
+    return n
+}
+fun outer(n: Int): Int {
+    val x = inner(n)
+    println("outer ends")
+    return x
+}
+
+fun main() {
+    println(outer(1))                      // prints: inner 1 | inner ends | outer ends | 1
+    println("next")                        // prints: next
+    outer(2)                               // panics
+    println("end")
+}
+```
+
+### a-panic-skips-the-rest-of-an-expression
+
+Section: [9.2.1](../09-error-handling.md#921-the-effect-of-a-panic), rules 1 and 2. What was evaluated before the panic keeps its effect.
+
+```java
+// file: p/Panics.java
+package p;
+
+import java.util.function.Supplier;
+
+public class Panics {
+    // calls f, and prints its value or the exception, with the suppressed ones
+    public static void show(Supplier<Object> f) {
+        try {
+            System.out.println(f.get());
+        } catch (Throwable e) {
+            StringBuilder s = new StringBuilder(text(e));
+            for (Throwable x : e.getSuppressed()) s.append(" + ").append(text(x));
+            System.out.println(s);
+        }
+    }
+    static String text(Throwable e) { return e.getClass().getSimpleName() + ": " + e.getMessage(); }
+    public static Throwable caught(Supplier<Object> f) {
+        try {
+            f.get();
+            return null;
+        } catch (Throwable e) {
+            return e;
+        }
+    }
+}
+```
+
+```kotlin
+import p.Panics
+
+var log = ""
+fun step(s: String): Int {
+    log += s
+    if s == "x" { panic("step") }
+    return 1
+}
+fun add(a: Int, b: Int, c: Int): Int = a + b + c
+
+fun main() {
+    Panics.show { add(step("a"), step("x"), step("b")) }   // prints: PanicException: step
+    println(log)                           // prints: ax
+    var n = 5
+    Panics.show { n = step("x"); n }       // prints: PanicException: step
+    println(n)                             // prints: 5
+}
+```
+
+### a-panic-in-another-thread
+
+Section: [9.2.1](../09-error-handling.md#921-the-effect-of-a-panic), rule 4. A panic ends only its own thread.
+
+```kotlin
+fun main() {
+    val t = Thread {
+        println("thread")                  // prints: thread
+        panic("in the thread")
+        println("not reached")
+    }
+    t.start()
+    t.join()
+    println("main continues")              // prints: main continues
+}
+```
+
+### java-exceptions-are-panics
+
+Section: [9.2.1](../09-error-handling.md#921-the-effect-of-a-panic), and [9.2.3](../09-error-handling.md#923-panics-of-the-language). An exception of a Java method keeps its class, and closes what `use` has to close.
+
+```java
+// file: p/Panics.java
+package p;
+
+import java.util.function.Supplier;
+
+public class Panics {
+    // calls f, and prints its value or the exception, with the suppressed ones
+    public static void show(Supplier<Object> f) {
+        try {
+            System.out.println(f.get());
+        } catch (Throwable e) {
+            StringBuilder s = new StringBuilder(text(e));
+            for (Throwable x : e.getSuppressed()) s.append(" + ").append(text(x));
+            System.out.println(s);
+        }
+    }
+    static String text(Throwable e) { return e.getClass().getSimpleName() + ": " + e.getMessage(); }
+    public static Throwable caught(Supplier<Object> f) {
+        try {
+            f.get();
+            return null;
+        } catch (Throwable e) {
+            return e;
+        }
+    }
+}
+```
+
+```java
+// file: p/Files.java
+package p;
+
+import java.io.IOException;
+
+public class Files {
+    public static long size(String name) throws IOException {
+        if (name.isEmpty()) throw new IOException("no name");
+        return name.length();
+    }
+}
+```
+
+```kotlin
+import p.Files
+import p.Panics
+
+class Res(val name: String, val fails: Boolean = false) : AutoCloseable {
+    override fun close() {
+        println("close $name")
+        if fails { panic("close failed") }
+    }
+}
+
+fun load(name: String): Int {
+    Res("a").use {
+        println(Files.size(name))
+        return 1
+    }
+}
+
+fun main() {
+    Panics.show { load("x") }              // prints: 1 | close a | 1
+    Panics.show { load("") }               // prints: close a | IOException: no name
+}
+```
+
+### garlic-methods-have-no-throws-clause
+
+Section: [9.2.1](../09-error-handling.md#921-the-effect-of-a-panic), rule 5. `javac` rejects a `catch` of a checked exception that no method in the `try` block declares.
+
+```kotlin
+fun load(): Int {
+    panic(java.io.IOException("gone"))
+}
+```
+
+```java
+// file: Test.java
+public class Test {
+    static void f() {
+        try {
+            CaseGarlic.load();
+        } catch (java.io.IOException e) { }    // error: load does not declare it
+    }
+}
+```
+
+### java-catches-a-checked-exception-from-garlic
+
+Section: [9.2.1](../09-error-handling.md#921-the-effect-of-a-panic), rules 3 and 5.
+
+```kotlin
+fun load(): Int {
+    panic(java.io.IOException("gone"))
+}
+```
+
+```java
+// file: Test.java
+public class Test {
+    public static void main(String[] args) {
+        try {
+            CaseGarlic.load();
+        } catch (Exception e) {
+            System.out.println(e instanceof java.io.IOException);  // prints: true
+            System.out.println(e.getMessage());    // prints: gone
+        }
+        System.out.println("end");         // prints: end
+    }
+}
+```
+
+### panic-with-a-message
+
+Section: [9.2.2](../09-error-handling.md#922-the-function-panic), rules 1 and 3.
+
+```java
+// file: p/Panics.java
+package p;
+
+import java.util.function.Supplier;
+
+public class Panics {
+    // calls f, and prints its value or the exception, with the suppressed ones
+    public static void show(Supplier<Object> f) {
+        try {
+            System.out.println(f.get());
+        } catch (Throwable e) {
+            StringBuilder s = new StringBuilder(text(e));
+            for (Throwable x : e.getSuppressed()) s.append(" + ").append(text(x));
+            System.out.println(s);
+        }
+    }
+    static String text(Throwable e) { return e.getClass().getSimpleName() + ": " + e.getMessage(); }
+    public static Throwable caught(Supplier<Object> f) {
+        try {
+            f.get();
+            return null;
+        } catch (Throwable e) {
+            return e;
+        }
+    }
+}
+```
+
+```kotlin
+import p.Panics
+
+fun digit(c: Char): Int {
+    if c >= '0' && c <= '9' { return c - '0' }
+    panic("not a digit: $c")               // the end of the function cannot be reached
+}
+fun first(s: String?): Char {
+    val x = s ?: panic("no string")
+    return x[0]
+}
+
+fun main() {
+    Panics.show { digit('7') }             // prints: 7
+    Panics.show { digit('x') }             // prints: PanicException: not a digit: x
+    Panics.show { first("abc") }           // prints: a
+    Panics.show { first(null) }            // prints: PanicException: no string
+    println(Panics.caught { panic("a") } is RuntimeException)      // prints: true
+}
+```
+
+### panic-with-an-exception
+
+Section: [9.2.2](../09-error-handling.md#922-the-function-panic), rules 2 and 3. The object is thrown as it is.
+
+```java
+// file: p/Panics.java
+package p;
+
+import java.util.function.Supplier;
+
+public class Panics {
+    // calls f, and prints its value or the exception, with the suppressed ones
+    public static void show(Supplier<Object> f) {
+        try {
+            System.out.println(f.get());
+        } catch (Throwable e) {
+            StringBuilder s = new StringBuilder(text(e));
+            for (Throwable x : e.getSuppressed()) s.append(" + ").append(text(x));
+            System.out.println(s);
+        }
+    }
+    static String text(Throwable e) { return e.getClass().getSimpleName() + ": " + e.getMessage(); }
+    public static Throwable caught(Supplier<Object> f) {
+        try {
+            f.get();
+            return null;
+        } catch (Throwable e) {
+            return e;
+        }
+    }
+}
+```
+
+```kotlin
+import java.io.IOException
+import p.Panics
+
+fun main() {
+    val checked = IOException("disk")
+    println(Panics.caught { panic(checked) } === checked)          // prints: true
+    val general: Throwable = checked
+    println(Panics.caught { panic(general) } === checked)          // prints: true
+    val own = PanicException("own")
+    println(Panics.caught { panic(own) } === own)  // prints: true
+    Panics.show { panic(own) }             // prints: PanicException: own
+}
+```
+
+### panic-arguments
+
+Section: [9.2.2](../09-error-handling.md#922-the-function-panic), rule 3.
+
+```kotlin
+fun f(e: Throwable?, x: Any, n: Int) {
+    if n == 1 { panic() }                  // error: an argument is needed
+    if n == 2 { panic(n) }                 // error: neither a String nor a Throwable
+    if n == 3 { panic(null) }              // error: neither parameter is nullable
+    if n == 4 { panic(e) }                 // error: e can be null
+    if n == 5 { panic(x) }                 // error: the static type is Any
+    if n == 6 { panic("$n") }              // OK
+    if e != null { panic(e) }              // OK: a smart cast
+}
+class MyPanic(message: String) : PanicException(message)           // error: PanicException is final
+```
+
+### an-exception-for-java
+
+Section: [9.2.2](../09-error-handling.md#922-the-function-panic), rule 2. Java code can catch the exception that a Garlic class throws from an overriding function.
+
+```java
+// file: p/Source.java
+package p;
+
+import java.io.IOException;
+
+public interface Source {
+    String read() throws IOException;
+}
+```
+
+```java
+// file: p/Client.java
+package p;
+
+import java.io.IOException;
+
+public class Client {
+    public static void printAll(Source s) {
+        try {
+            while (true) System.out.println(s.read());
+        } catch (IOException e) {
+            System.out.println("stopped: " + e.getMessage());
+        }
+    }
+}
+```
+
+```kotlin
+import java.io.IOException
+import p.Source
+import p.Client
+
+class Lines(val lines: Array<String>) : Source {
+    var next = 0
+    override fun read(): String {
+        if next == lines.size { panic(IOException("end")) }
+        return lines[next++]
+    }
+}
+
+fun main() {
+    Client.printAll(Lines(arrayOf("a", "b")))      // prints: a | b | stopped: end
+}
+```
+
+### exceptions-of-arithmetic
+
+Section: [9.2.3](../09-error-handling.md#923-panics-of-the-language). The checks of [4.5.2](../04-conversions.md#452-integer-arithmetic) also apply to compound assignments and conversions.
+
+```java
+// file: p/Kind.java
+package p;
+
+import java.util.Set;
+import java.util.function.Supplier;
+
+public class Kind {
+    static final Set<String> NAMES = Set.of("ArithmeticException", "IndexOutOfBoundsException",
+            "NegativeArraySizeException", "IllegalArgumentException", "NullPointerException",
+            "ClassCastException", "ArrayStoreException", "Throwable");
+    // calls f, and prints the class of the table that the exception belongs to
+    public static void show(Supplier<Object> f) {
+        try {
+            System.out.println(f.get());
+        } catch (Throwable e) {
+            Class<?> c = e.getClass();
+            while (!NAMES.contains(c.getSimpleName())) c = c.getSuperclass();
+            System.out.println(c.getSimpleName());
+        }
+    }
+}
+```
+
+```kotlin
+import p.Kind
+
+fun main() {
+    val big = Int.MAX_VALUE
+    val low = Int.MIN_VALUE
+    val zero = 0
+    val small: Int32 = 2_000_000_000
+    val c = 'a'
+    val huge = 1n shl 100
+    Kind.show { big + 1 }                  // prints: ArithmeticException
+    Kind.show { small * small }            // prints: ArithmeticException
+    Kind.show { -low }                     // prints: ArithmeticException
+    Kind.show { var n = big; n++; n }      // prints: ArithmeticException
+    Kind.show { var n = big; n += 1; n }   // prints: ArithmeticException
+    Kind.show { 1 / zero }                 // prints: ArithmeticException
+    Kind.show { 1 % zero }                 // prints: ArithmeticException
+    Kind.show { 1n / (huge - huge) }       // prints: ArithmeticException
+    Kind.show { big.toInt32() }            // prints: ArithmeticException
+    Kind.show { huge.toInt() }             // prints: ArithmeticException
+    Kind.show { (0.0 / 0.0).toInt() }      // prints: ArithmeticException
+    Kind.show { big.toChar() }             // prints: ArithmeticException
+    Kind.show { c - 98 }                   // prints: ArithmeticException
+    Kind.show { 1n shl big }               // prints: ArithmeticException
+}
+```
+
+### exceptions-of-indexes-and-sizes
+
+Section: [9.2.3](../09-error-handling.md#923-panics-of-the-language). An index or a size that does not fit in 32 bits is treated in the same way.
+
+```java
+// file: p/Kind.java
+package p;
+
+import java.util.Set;
+import java.util.function.Supplier;
+
+public class Kind {
+    static final Set<String> NAMES = Set.of("ArithmeticException", "IndexOutOfBoundsException",
+            "NegativeArraySizeException", "IllegalArgumentException", "NullPointerException",
+            "ClassCastException", "ArrayStoreException", "Throwable");
+    // calls f, and prints the class of the table that the exception belongs to
+    public static void show(Supplier<Object> f) {
+        try {
+            System.out.println(f.get());
+        } catch (Throwable e) {
+            Class<?> c = e.getClass();
+            while (!NAMES.contains(c.getSimpleName())) c = c.getSuperclass();
+            System.out.println(c.getSimpleName());
+        }
+    }
+}
+```
+
+```kotlin
+import p.Kind
+
+fun main() {
+    val xs = arrayOf(1, 2)
+    val list = listOf(1, 2)
+    val s = "ab"
+    val far = 4_294_967_296
+    val size = -1
+    Kind.show { xs[2] }                    // prints: IndexOutOfBoundsException
+    Kind.show { xs[far] }                  // prints: IndexOutOfBoundsException
+    Kind.show { xs[size] += 1; 0 }         // prints: IndexOutOfBoundsException
+    Kind.show { list[2] }                  // prints: IndexOutOfBoundsException
+    Kind.show { s[-1] }                    // prints: IndexOutOfBoundsException
+    Kind.show { s[far] }                   // prints: IndexOutOfBoundsException
+    Kind.show { Array<Int>(size) }         // prints: NegativeArraySizeException
+    Kind.show { Array<Int>(-far) }         // prints: NegativeArraySizeException
+    Kind.show { Array<Int>(far) }          // prints: IllegalArgumentException
+    Kind.show { Array<Int>(far) { it } }   // prints: IllegalArgumentException
+}
+```
+
+### exceptions-of-null-and-casts
+
+Section: [9.2.3](../09-error-handling.md#923-panics-of-the-language). A cast of `null` is a `NullPointerException`, as in Kotlin.
+
+```java
+// file: p/Kind.java
+package p;
+
+import java.util.Set;
+import java.util.function.Supplier;
+
+public class Kind {
+    static final Set<String> NAMES = Set.of("ArithmeticException", "IndexOutOfBoundsException",
+            "NegativeArraySizeException", "IllegalArgumentException", "NullPointerException",
+            "ClassCastException", "ArrayStoreException", "Throwable");
+    // calls f, and prints the class of the table that the exception belongs to
+    public static void show(Supplier<Object> f) {
+        try {
+            System.out.println(f.get());
+        } catch (Throwable e) {
+            Class<?> c = e.getClass();
+            while (!NAMES.contains(c.getSimpleName())) c = c.getSuperclass();
+            System.out.println(c.getSimpleName());
+        }
+    }
+}
+```
+
+```kotlin
+import p.Kind
+
+fun <T> unchecked(x: Any?): T = x as T
+
+fun main() {
+    val none: String? = null
+    val nothing: Any? = null
+    val text: Any? = "text"
+    Kind.show { none!! }                   // prints: NullPointerException
+    Kind.show { nothing as String }        // prints: NullPointerException
+    Kind.show { nothing as Int }           // prints: NullPointerException
+    Kind.show { nothing as String? }       // prints: null
+    Kind.show { text as Int }              // prints: ClassCastException
+    Kind.show { text as Int? }             // prints: ClassCastException
+    Kind.show { unchecked<Int>(text) + 1 } // prints: ClassCastException
+    Kind.show { unchecked<Int>(nothing) + 1 }      // prints: NullPointerException
+    println(unchecked<Int?>(nothing))      // prints: null
+    val words: Any = arrayOf("a")
+    val array = words as Array<Any?>
+    Kind.show { array[0] = 1; 0 }          // prints: ArrayStoreException
+}
+```
+
+### exceptions-of-null-from-java
+
+Section: [9.2.3](../09-error-handling.md#923-panics-of-the-language), for [8.2.6](../08-java-interop.md#826-null-checks) and [8.4.9](../08-java-interop.md#849-null-checks-of-arguments).
+
+```java
+// file: p/Kind.java
+package p;
+
+import java.util.Set;
+import java.util.function.Supplier;
+
+public class Kind {
+    static final Set<String> NAMES = Set.of("ArithmeticException", "IndexOutOfBoundsException",
+            "NegativeArraySizeException", "IllegalArgumentException", "NullPointerException",
+            "ClassCastException", "ArrayStoreException", "Throwable");
+    // calls f, and prints the class of the table that the exception belongs to
+    public static void show(Supplier<Object> f) {
+        try {
+            System.out.println(f.get());
+        } catch (Throwable e) {
+            Class<?> c = e.getClass();
+            while (!NAMES.contains(c.getSimpleName())) c = c.getSuperclass();
+            System.out.println(c.getSimpleName());
+        }
+    }
+}
+```
+
+```java
+// file: p/Liar.java
+package p;
+
+import org.jspecify.annotations.NullMarked;
+
+@NullMarked
+public class Liar {
+    public static String name() { return null; }
+}
+```
+
+```kotlin
+import p.Kind
+import p.Liar
+
+interface Stop {
+    fun stop(): Nothing
+}
+fun length(s: String): Int = s.length
+fun call(s: Stop): Int { s.stop() }
+fun number(f: () -> Int): Int = f()
+fun unwrap(f: () -> Result<Int, String>): Result<Int, String> = Ok(f()?)
+
+enum class Side { LEFT, RIGHT }
+sealed interface Shape {
+    class Dot : Shape
+    class Line : Shape
+}
+fun side(f: () -> Side): Int = when f() {
+    Side.LEFT -> 1
+    Side.RIGHT -> 2
+}
+fun shape(f: () -> Shape): Int = when f() {
+    is Shape.Dot -> 1
+    is Shape.Line -> 2
+}
+fun name(): Any? = Liar.name()
+```
+
+```java
+// file: Test.java
+import p.Kind;
+
+public class Test {
+    static class Returns implements Stop {
+        public Void stop() { return null; }
+    }
+    public static void main(String[] args) {
+        Kind.show(() -> CaseGarlic.name());        // prints: NullPointerException
+        Kind.show(() -> CaseGarlic.length(null));  // prints: NullPointerException
+        Kind.show(() -> CaseGarlic.call(new Returns()));   // prints: NullPointerException
+        Kind.show(() -> CaseGarlic.number(() -> null));    // prints: NullPointerException
+        Kind.show(() -> CaseGarlic.unwrap(() -> null));    // prints: NullPointerException
+        Kind.show(() -> CaseGarlic.side(() -> null));      // prints: NullPointerException
+        Kind.show(() -> CaseGarlic.shape(() -> null));     // prints: NullPointerException
+    }
+}
+```
+
+### exceptions-of-an-initializer
+
+Section: [9.2.3](../09-error-handling.md#923-panics-of-the-language), and [7.6.2](../07-declarations.md#762-top-level-properties). The initialization is not repeated.
+
+```kotlin
+val port: Int = read()
+
+fun read(): Int {
+    println("read")
+    panic("no port")
+}
+fun name(): String = "name"
+```
+
+```java
+// file: Test.java
+public class Test {
+    public static void main(String[] args) {
+        for (int i = 0; i < 2; i++) {
+            try {
+                CaseGarlic.name();         // prints: read
+            } catch (ExceptionInInitializerError e) {
+                System.out.println("first: " + e.getCause().getMessage());     // prints: first: no port
+            } catch (NoClassDefFoundError e) {
+                System.out.println("later");       // prints: later
+            }
+        }
+    }
+}
+```
+
+### exceptions-of-wrong-values-from-java
+
+Section: [9.2.3](../09-error-handling.md#923-panics-of-the-language). A raw type in Java can put a value of another type into a list.
+
+```java
+// file: p/Kind.java
+package p;
+
+import java.util.Set;
+import java.util.function.Supplier;
+
+public class Kind {
+    static final Set<String> NAMES = Set.of("ArithmeticException", "IndexOutOfBoundsException",
+            "NegativeArraySizeException", "IllegalArgumentException", "NullPointerException",
+            "ClassCastException", "ArrayStoreException", "Throwable");
+    // calls f, and prints the class of the table that the exception belongs to
+    public static void show(Supplier<Object> f) {
+        try {
+            System.out.println(f.get());
+        } catch (Throwable e) {
+            Class<?> c = e.getClass();
+            while (!NAMES.contains(c.getSimpleName())) c = c.getSuperclass();
+            System.out.println(c.getSimpleName());
+        }
+    }
+}
+```
+
+```java
+// file: p/Raw.java
+package p;
+
+import java.util.List;
+
+public class Raw {
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    public static List<String> strings() { return (List) List.of(1); }
+}
+```
+
+```kotlin
+import p.Kind
+import p.Raw
+
+fun main() {
+    val list = Raw.strings()!!
+    Kind.show { list.get(0)!!.length }     // prints: ClassCastException
+}
+```
+
+### exceptions-of-an-enum-class
+
+Section: [9.2.3](../09-error-handling.md#923-panics-of-the-language), and [7.10](../07-declarations.md#710-enum-classes). An `Error` is not wrapped when it leaves an initializer.
+
+```java
+// file: p/Panics.java
+package p;
+
+import java.util.function.Supplier;
+
+public class Panics {
+    // calls f, and prints its value or the exception, with the suppressed ones
+    public static void show(Supplier<Object> f) {
+        try {
+            System.out.println(f.get());
+        } catch (Throwable e) {
+            StringBuilder s = new StringBuilder(text(e));
+            for (Throwable x : e.getSuppressed()) s.append(" + ").append(text(x));
+            System.out.println(s);
+        }
+    }
+    static String text(Throwable e) { return e.getClass().getSimpleName() + ": " + e.getMessage(); }
+    public static Throwable caught(Supplier<Object> f) {
+        try {
+            f.get();
+            return null;
+        } catch (Throwable e) {
+            return e;
+        }
+    }
+}
+```
+
+```kotlin
+import p.Panics
+
+enum class Port(val number: Int) { HTTP(read()) }
+fun read(): Int {
+    println("read")
+    panic("no port")
+}
+enum class Broken(val number: Int) { ONE(fail()) }
+fun fail(): Int {
+    panic(AssertionError("broken"))
+}
+
+fun main() {
+    val first = Panics.caught { Port.HTTP }        // prints: read
+    println(first is ExceptionInInitializerError)  // prints: true
+    println(first?.cause is PanicException)        // prints: true
+    println(Panics.caught { Port.HTTP } is NoClassDefFoundError)   // prints: true
+    Panics.show { Broken.ONE }             // prints: AssertionError: broken
+    println(Panics.caught { Broken.ONE } is NoClassDefFoundError)  // prints: true
+}
+```
+
+### use-closes-after-the-block
+
+Section: [9.3](../09-error-handling.md#93-cleaning-up-with-use). The value of the block is the value of the call.
+
+```kotlin
+class Res(val name: String, val fails: Boolean = false) : AutoCloseable {
+    override fun close() {
+        println("close $name")
+        if fails { panic("close failed") }
+    }
+}
+
+fun main() {
+    val n = Res("a").use { r ->
+        println("in ${r.name}")            // prints: in a
+        5
+    }                                      // prints: close a
+    println(n)                             // prints: 5
+    Res("b").use { println(it.name) }      // prints: b | close b
+}
+```
+
+### use-of-null
+
+Section: [9.3](../09-error-handling.md#93-cleaning-up-with-use). If the resource is `null`, the block is called, and nothing is closed.
+
+```kotlin
+class Res(val name: String, val fails: Boolean = false) : AutoCloseable {
+    override fun close() {
+        println("close $name")
+        if fails { panic("close failed") }
+    }
+}
+
+fun find(name: String?): Res? = if name != null { Res(name) } else { null }
+
+fun main() {
+    println(find("a").use { it?.name })    // prints: close a | a
+    println(find(null).use { it?.name })   // prints: null
+}
+```
+
+### use-of-null-makes-the-parameter-nullable
+
+Section: [9.3](../09-error-handling.md#93-cleaning-up-with-use).
+
+```kotlin
+fun f(r: java.io.StringReader?) {
+    r.use { it.read() }                    // error: it can be null
+    r?.use { it.read() }                   // OK
+}
+```
+
+### jumps-out-of-use
+
+Section: [9.3](../09-error-handling.md#93-cleaning-up-with-use), rule 1. The resource is closed before the jump reaches its target, and after the value of `return` is computed.
+
+```kotlin
+class Res(val name: String, val fails: Boolean = false) : AutoCloseable {
+    override fun close() {
+        println("close $name")
+        if fails { panic("close failed") }
+    }
+}
+
+fun value(n: Int): Int {
+    println("value $n")
+    return n
+}
+fun f(n: Int): Int {
+    Res("f").use {
+        if n == 0 { return value(0) }
+        println("not left")
+    }
+    return value(1)
+}
+fun g(): Int {
+    Res("g").use { return value(2) }       // the end of the function cannot be reached
+}
+
+fun main() {
+    println(f(0))                          // prints: value 0 | close f | 0
+    println(f(1))                          // prints: not left | close f | value 1 | 1
+    println(g())                           // prints: value 2 | close g | 2
+    for i in 1 ..< 5 {
+        Res("loop $i").use {
+            if i == 1 { continue }
+            if i == 3 { break }
+            println("body $i")
+        }
+    }                                      // prints: close loop 1 | body 2 | close loop 2 | close loop 3
+}
+```
+
+### propagation-out-of-use
+
+Section: [9.3](../09-error-handling.md#93-cleaning-up-with-use), rules 1 and 2. A propagated error leaves the function, and an `Err` as the value of the block does not.
+
+```kotlin
+class Res(val name: String, val fails: Boolean = false) : AutoCloseable {
+    override fun close() {
+        println("close $name")
+        if fails { panic("close failed") }
+    }
+}
+
+fun open(name: String): Result<Res, String> = if name == "" { Err("no name") } else { Ok(Res(name)) }
+fun parse(s: String): Result<Int, String> = if s.length == 1 { Ok(s[0] - '0') } else { Err("bad $s") }
+
+fun f(name: String, s: String): Result<Int, String> {
+    val n = open(name)?.use { parse(s)? }
+    println("n = $n")
+    return Ok(n)
+}
+fun g(s: String): Int = Res("g").use { parse(s) } else { -1 }
+
+fun main() {
+    println(f("a", "7") == Ok(7))          // prints: close a | n = 7 | true
+    println(f("a", "77") == Err("bad 77")) // prints: close a | true
+    println(f("", "7") == Err("no name"))  // prints: true
+    println(g("77"))                       // prints: close g | -1
+}
+```
+
+### use-with-an-unused-result
+
+Section: [9.3](../09-error-handling.md#93-cleaning-up-with-use), rule 2.
+
+```kotlin
+fun save(r: java.io.StringReader): Result<Unit, String> = Ok(Unit)
+
+fun f(r: java.io.StringReader): Result<Unit, String> {
+    r.use { save(it) }                     // error: the call has a Result type
+    r.use { save(it)? }                    // OK
+    r.use { save(it) }?                    // OK
+    return Ok(Unit)
+}
+```
+
+### panics-in-use
+
+Section: [9.3](../09-error-handling.md#93-cleaning-up-with-use). The panic of the block takes precedence over that of `close()`.
+
+```java
+// file: p/Panics.java
+package p;
+
+import java.util.function.Supplier;
+
+public class Panics {
+    // calls f, and prints its value or the exception, with the suppressed ones
+    public static void show(Supplier<Object> f) {
+        try {
+            System.out.println(f.get());
+        } catch (Throwable e) {
+            StringBuilder s = new StringBuilder(text(e));
+            for (Throwable x : e.getSuppressed()) s.append(" + ").append(text(x));
+            System.out.println(s);
+        }
+    }
+    static String text(Throwable e) { return e.getClass().getSimpleName() + ": " + e.getMessage(); }
+    public static Throwable caught(Supplier<Object> f) {
+        try {
+            f.get();
+            return null;
+        } catch (Throwable e) {
+            return e;
+        }
+    }
+}
+```
+
+```kotlin
+import p.Panics
+
+class Res(val name: String, val fails: Boolean = false) : AutoCloseable {
+    override fun close() {
+        println("close $name")
+        if fails { panic("close failed") }
+    }
+}
+
+fun late(): Int {
+    Res("a", fails = true).use { return 1 }
+}
+fun propagate(r: Result<Int, String>): Result<Int, String> {
+    Res("a", fails = true).use { return Ok(r?) }
+}
+
+fun main() {
+    Panics.show { Res("a").use { panic("block") } }        // prints: close a | PanicException: block
+    Panics.show { Res("a", fails = true).use { panic("block") } }  // prints: close a | PanicException: block + PanicException: close failed
+    Panics.show { Res("a", fails = true).use { 1 } }       // prints: close a | PanicException: close failed
+    Panics.show { late() }                 // prints: close a | PanicException: close failed
+    Panics.show { propagate(Err("e")) }    // prints: close a | PanicException: close failed
+    Panics.show {
+        while true { Res("a", fails = true).use { break } }
+        0
+    }                                      // prints: close a | PanicException: close failed
+    for i in 1 ..< 3 {
+        Panics.show {
+            Res("b").use { Res("c", fails = i == 2).use { panic("inner") } }
+        }                                  // prints: close c | close b | PanicException: inner | close c | close b | PanicException: inner + PanicException: close failed
+    }
+}
+```
+
+### use-closes-for-errors-of-the-jvm
+
+Section: [9.3](../09-error-handling.md#93-cleaning-up-with-use). Every `Throwable` is a panic ([9.2.1](../09-error-handling.md#921-the-effect-of-a-panic)), not only an `Exception`.
+
+```java
+// file: p/Panics.java
+package p;
+
+import java.util.function.Supplier;
+
+public class Panics {
+    // calls f, and prints its value or the exception, with the suppressed ones
+    public static void show(Supplier<Object> f) {
+        try {
+            System.out.println(f.get());
+        } catch (Throwable e) {
+            StringBuilder s = new StringBuilder(text(e));
+            for (Throwable x : e.getSuppressed()) s.append(" + ").append(text(x));
+            System.out.println(s);
+        }
+    }
+    static String text(Throwable e) { return e.getClass().getSimpleName() + ": " + e.getMessage(); }
+    public static Throwable caught(Supplier<Object> f) {
+        try {
+            f.get();
+            return null;
+        } catch (Throwable e) {
+            return e;
+        }
+    }
+}
+```
+
+```kotlin
+import p.Panics
+
+class Res(val name: String, val fails: Boolean = false) : AutoCloseable {
+    override fun close() {
+        println("close $name")
+        if fails { panic("close failed") }
+    }
+}
+
+fun endless(n: Int): Int = endless(n) + 1
+
+fun main() {
+    Panics.show { Res("a").use { panic(AssertionError("x")) } }    // prints: close a | AssertionError: x
+    Panics.show { Res("a", fails = true).use { panic(AssertionError("x")) } }      // prints: close a | AssertionError: x + PanicException: close failed
+    println(Panics.caught { Res("a").use { endless(1) } } is StackOverflowError)   // prints: close a | true
+}
+```
+
+### return-from-the-block-of-use
+
+Section: [9.3](../09-error-handling.md#93-cleaning-up-with-use). `return@use` gives the block its value.
+
+```kotlin
+class Res(val name: String, val fails: Boolean = false) : AutoCloseable {
+    override fun close() {
+        println("close $name")
+        if fails { panic("close failed") }
+    }
+}
+
+fun f(n: Int): Int {
+    val x = Res("a").use {
+        if n == 0 { return@use 10 }
+        20
+    }
+    return x + 1
+}
+
+fun main() {
+    println(f(0))                          // prints: close a | 11
+    println(f(1))                          // prints: close a | 21
+}
+```
+
+### exit-in-the-block-of-use
+
+Section: [9.3](../09-error-handling.md#93-cleaning-up-with-use), rule 3. Nothing is closed when the program is ended.
+
+```kotlin
+class Res(val name: String, val fails: Boolean = false) : AutoCloseable {
+    override fun close() {
+        println("close $name")
+        if fails { panic("close failed") }
+    }
+}
+
+fun main() {
+    Res("a").use {
+        println("in")                      // prints: in
+        System.exit(0)
+    }
+    println("end")
+}
+```
+
+### the-same-panic-from-the-block-and-from-close
+
+Section: [9.3](../09-error-handling.md#93-cleaning-up-with-use). An exception is not added to itself.
+
+```java
+// file: p/Panics.java
+package p;
+
+import java.util.function.Supplier;
+
+public class Panics {
+    // calls f, and prints its value or the exception, with the suppressed ones
+    public static void show(Supplier<Object> f) {
+        try {
+            System.out.println(f.get());
+        } catch (Throwable e) {
+            StringBuilder s = new StringBuilder(text(e));
+            for (Throwable x : e.getSuppressed()) s.append(" + ").append(text(x));
+            System.out.println(s);
+        }
+    }
+    static String text(Throwable e) { return e.getClass().getSimpleName() + ": " + e.getMessage(); }
+    public static Throwable caught(Supplier<Object> f) {
+        try {
+            f.get();
+            return null;
+        } catch (Throwable e) {
+            return e;
+        }
+    }
+}
+```
+
+```kotlin
+import p.Panics
+
+fun main() {
+    val e = PanicException("same")
+    Panics.show { AutoCloseable { panic(e) }.use { panic(e) } }    // prints: PanicException: same
+}
+```
+
+### use-with-a-lambda-as-the-resource
+
+Section: [9.3](../09-error-handling.md#93-cleaning-up-with-use). `AutoCloseable` permits SAM conversion ([8.2.7](../08-java-interop.md#827-sam-conversion)).
+
+```java
+// file: p/Panics.java
+package p;
+
+import java.util.function.Supplier;
+
+public class Panics {
+    // calls f, and prints its value or the exception, with the suppressed ones
+    public static void show(Supplier<Object> f) {
+        try {
+            System.out.println(f.get());
+        } catch (Throwable e) {
+            StringBuilder s = new StringBuilder(text(e));
+            for (Throwable x : e.getSuppressed()) s.append(" + ").append(text(x));
+            System.out.println(s);
+        }
+    }
+    static String text(Throwable e) { return e.getClass().getSimpleName() + ": " + e.getMessage(); }
+    public static Throwable caught(Supplier<Object> f) {
+        try {
+            f.get();
+            return null;
+        } catch (Throwable e) {
+            return e;
+        }
+    }
+}
+```
+
+```kotlin
+import p.Panics
+
+fun main() {
+    val lock = java.util.concurrent.locks.ReentrantLock()
+    lock.lock()
+    AutoCloseable { lock.unlock() }.use {
+        println(lock.isLocked)             // prints: true
+    }
+    println(lock.isLocked)                 // prints: false
+    lock.lock()
+    Panics.show { AutoCloseable { lock.unlock() }.use { panic("in use") } }        // prints: PanicException: in use
+    println(lock.isLocked)                 // prints: false
+}
+```
+
+### use-errors
+
+Section: [9.3](../09-error-handling.md#93-cleaning-up-with-use).
+
+```kotlin
+class Door {
+    fun close() { }
+}
+
+fun f(d: Door, r: java.io.StringReader): Int {
+    d.use { }                              // error: Door is not an AutoCloseable
+    r.use { a, b -> }                      // error: the block has one parameter
+    val x: Int
+    r.use { x = 1 }                        // error: a val cannot be assigned in a lambda
+    return 1
+}
+```
+
+### use-that-does-not-always-return
+
+Section: [9.3](../09-error-handling.md#93-cleaning-up-with-use), and [6.1.2](../06-statements.md#612-reachability).
+
+```kotlin
+fun f(r: java.io.StringReader, n: Int): Int {
+    r.use { if n == 0 { return 1 } }
+}                                          // error: the end can be reached
+```
+
 ## Rules covered
 
 | Rule | Cases |
@@ -934,3 +2124,39 @@ fun f(r: Result<Int, String>): String {
 | 5.14.2: `?` in a lambda | `propagation-from-an-inline-lambda`, `propagation-in-other-lambdas` |
 | 6.3.1: `e?` and `else` clauses as statements | `propagation-as-a-statement`, `else-clause-as-a-statement` |
 | 7.7.3: a `return` in a secondary constructor | `return-before-a-property-is-assigned` |
+| 9.2.1: exceptions of Java methods are panics | `java-exceptions-are-panics` |
+| 9.2.1: `StackOverflowError` is a panic | `use-closes-for-errors-of-the-jvm` |
+| 9.2.1: `OutOfMemoryError` is a panic | not checked: when it happens depends on the JVM |
+| 9.2.1 rule 1: what is not executed | `a-panic-leaves-every-caller`, `a-panic-skips-the-rest-of-an-expression` |
+| 9.2.1 rule 2: effects remain | `a-panic-skips-the-rest-of-an-expression` |
+| 9.2.1 rule 3: `use` and initializers | `panics-in-use`, `exceptions-of-an-enum-class` |
+| 9.2.1 rule 3: Java code can catch it | `java-catches-a-checked-exception-from-garlic`, `an-exception-for-java` |
+| 9.2.1 rule 4: the end of a thread | `a-panic-leaves-every-caller`, `a-panic-in-another-thread` |
+| 9.2.1 rule 4: the file that contains `main` | not checked: a case has no comment for a panic before the main function |
+| 9.2.1 rule 4: the output to `System.err` and the exit status | not checked: the comments of a case cannot express them |
+| 9.2.1 rule 5: no `throws` clause | `garlic-methods-have-no-throws-clause`, `java-catches-a-checked-exception-from-garlic` |
+| 9.2.2: the class `PanicException` | `panic-with-a-message`, `panic-with-an-exception`, `panic-arguments` |
+| 9.2.2 rule 1: `panic(message)` | `panic-with-a-message` |
+| 9.2.2 rule 2: `panic(exception)` | `panic-with-an-exception`, `an-exception-for-java` |
+| 9.2.2 rule 3: overload resolution, and the type `Nothing` | `panic-arguments`, `panic-with-an-exception`, `panic-with-a-message` |
+| 9.2.3: arithmetic, conversions, and division by zero | `exceptions-of-arithmetic` |
+| 9.2.3: the limits of `BigInt` operations other than shifts | not checked: it needs numbers of about 2^31 bits, and with a small heap the JVM runs out of memory first |
+| 9.2.3: indexes and array sizes | `exceptions-of-indexes-and-sizes` |
+| 9.2.3: `null` for `!!` and casts, and other failed casts | `exceptions-of-null-and-casts` |
+| 9.2.3: a value of another type | `exceptions-of-null-and-casts`, `exceptions-of-wrong-values-from-java` |
+| 9.2.3: storing an element in an array | `exceptions-of-null-and-casts` |
+| 9.2.3: `null` in spite of the type, and `Nothing` | `exceptions-of-null-from-java` |
+| 9.2.3, 5.12.2: a `when` without a matching entry, for `null` | `exceptions-of-null-from-java` |
+| 9.2.3, 5.12.2: a `when` without a matching entry, for other values | not checked: needs a class that is changed after the program is compiled |
+| 9.2.3: initialization | `exceptions-of-an-initializer`, `exceptions-of-an-enum-class` |
+| 9.2.3: the message SHOULD describe the reason | not checked: the text is unspecified |
+| 9.2.3: exceptions of Java methods are not changed | `java-exceptions-are-panics` |
+| 9.3: the block completes normally, or by `return@use` | `use-closes-after-the-block`, `return-from-the-block-of-use` |
+| 9.3: the resource is `null` | `use-of-null`, `use-of-null-makes-the-parameter-nullable` |
+| 9.3: the declaration of `use` | `use-errors`, `use-with-a-lambda-as-the-resource` |
+| 9.3: the block is left by a jump or an error | `jumps-out-of-use`, `propagation-out-of-use` |
+| 9.3: the block or `close()` panics | `panics-in-use`, `the-same-panic-from-the-block-and-from-close`, `java-exceptions-are-panics`, `use-closes-for-errors-of-the-jvm` |
+| 9.3 rule 1: `use` is `inline` | `jumps-out-of-use`, `propagation-out-of-use`, `use-that-does-not-always-return` |
+| 9.3 rule 2: an `Err` as the value | `propagation-out-of-use`, `use-with-an-unused-result` |
+| 9.3 rule 3: `System.exit` in the block | `exit-in-the-block-of-use` |
+| 9.3 rule 3: a block that never ends, and daemon threads | not checked: the case would not end, or would depend on timing |
