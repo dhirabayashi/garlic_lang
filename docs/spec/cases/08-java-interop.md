@@ -2,7 +2,7 @@
 
 These cases check the rules of [chapter 8](../08-java-interop.md). Each case is also checked against the other chapters, so that a case that is accepted is a valid program. See [README.md](README.md) for the format, including the Java files of a case.
 
-No case depends on 8.3, 8.4, or chapter 9, except that a panic ends the program.
+No case depends on 8.4 or chapter 9, except that a panic ends the program.
 
 ## 8.1 Java types in Garlic
 
@@ -1298,6 +1298,62 @@ fun f() {
 }
 ```
 
+### built-in-types-are-serializable
+
+Section: [8.1.2](../08-java-interop.md#812-mapping-of-types), rule 7. Arrays, including those of primitive types, are also `Cloneable`.
+
+```kotlin
+fun ser(x: java.io.Serializable) { println("ok") }
+fun cl(x: Cloneable) { println("ok") }
+
+fun main() {
+    ser("a")                           // prints: ok
+    ser(1)                             // prints: ok
+    ser('a')                           // prints: ok
+    ser(true)                          // prints: ok
+    ser(Array<Int>(1))                 // prints: ok
+    cl(Array<String>(1))               // prints: ok
+}
+```
+
+### built-in-types-have-no-other-java-supertypes
+
+Section: [8.1.2](../08-java-interop.md#812-mapping-of-types), rule 7. The supertypes of the rule are not candidates for a common supertype.
+
+```kotlin
+class S : java.io.Serializable
+
+fun f(x: java.lang.constant.Constable) { }
+
+fun g(c: Boolean) {
+    f("a")                             // error: String is not a Constable in Garlic
+    val x = if c { 1 } else { S() }
+    val y: java.io.Serializable = x    // error: the type of x is Any
+}
+```
+
+### to-string-of-java-classes
+
+Section: [8.1.3](../08-java-interop.md#813-nullness), the list of positions that are non-null.
+
+```java
+// file: p/Named.java
+package p;
+
+public class Named {
+    @Override public String toString() { return "named"; }
+}
+```
+
+```kotlin
+import p.Named
+
+fun main() {
+    val s: String = Named().toString()
+    println(s.length)                  // prints: 5
+}
+```
+
 ## 8.2 Java members in Garlic
 
 ### static-and-instance-members
@@ -2207,6 +2263,47 @@ fun f(u: User) {
 }
 ```
 
+### getter-overridden-in-garlic
+
+Section: [8.2.4](../08-java-interop.md#824-getters-and-setters), rule 9. The type of the property is that of the override.
+
+```java
+// file: p/User.java
+package p;
+
+public class User {
+    public String getName() { return null; }
+}
+```
+
+```kotlin
+import p.User
+
+class Ann : User() {
+    override fun getName(): String = "Ann"
+    fun getAge(): Int = 3
+}
+
+fun main() {
+    val n: String = Ann().name
+    println(n)                         // prints: Ann
+}
+```
+
+### garlic-functions-are-not-getters
+
+Section: [8.2.4](../08-java-interop.md#824-getters-and-setters), rule 9.
+
+```kotlin
+class A {
+    fun getAge(): Int = 3
+}
+
+fun f() {
+    println(A().age)                   // error: getAge does not override a Java getter
+}
+```
+
 ### keys-and-elements-of-java-collections
 
 Section: [8.2.5](../08-java-interop.md#825-members-of-the-java-collections). The literals are `Int32` values, because the key type and the element type are `Int32`.
@@ -2582,6 +2679,1018 @@ fun f() {
 }
 ```
 
+## 8.3 Inheriting from Java classes
+
+### java-superclass-and-interface
+
+Section: [8.3.1](../08-java-interop.md#831-java-supertypes), rule 3. A `protected` constructor can be called in the supertype list and by `super(...)`.
+
+```java
+// file: p/Handler.java
+package p;
+
+import java.util.List;
+
+public class Handler {
+    public Handler(String name) { System.out.println("new " + name); }
+    protected Handler() { }
+    public void handle(String name, List<String> xs) { System.out.println("Java"); }
+    public List<String> names() { return null; }
+    public static void run(Handler h) { h.handle("a", List.of("b", "cd")); }
+    public static void runNull(Handler h) { h.handle(null, null); }
+}
+```
+
+```java
+// file: p/Task.java
+package p;
+
+public interface Task { void run(); }
+```
+
+```kotlin
+import p.Handler
+import p.Task
+
+class A : Handler("a"), Task {
+    override fun run() { println("run") }
+}
+
+class B : Handler()
+
+class C : Handler {
+    constructor(n: Int) : super()
+    constructor(s: String) : super(s)
+}
+
+interface Job : Task {
+    fun twice() {
+        run()
+        run()
+    }
+}
+
+class D : Job {
+    override fun run() { println("d") }
+}
+
+fun main() {
+    A().run()                          // prints: new a | run
+    B()
+    C(1)
+    C("c")                             // prints: new c
+    D().twice()                        // prints: d | d
+}
+```
+
+### java-types-that-cannot-be-supertypes
+
+Section: [8.3.1](../08-java-interop.md#831-java-supertypes), rules 1 and 2.
+
+```java
+// file: p/Types.java
+package p;
+
+public class Types {
+    public static final class Fin { }
+    public record Rec(int x) { }
+    public enum Color { RED }
+    public @interface Mark { }
+    public sealed interface Shape permits Square { }
+    public static final class Square implements Shape { }
+}
+```
+
+```kotlin
+import p.Types
+
+class A : Types.Fin()                  // error: final
+class B : Types.Rec(1)                 // error: a record is final
+class C : Types.Color()                // error: an enum class
+class D : Types.Mark                   // error: an annotation interface
+class E : Types.Shape                  // error: sealed
+class F : java.lang.Record()           // error: Record cannot be a superclass
+class G : Enum<G>("G", 0)              // error: Enum cannot be a superclass
+```
+
+### non-sealed-java-class
+
+Section: [8.3.1](../08-java-interop.md#831-java-supertypes), rule 2.
+
+```java
+// file: p/Shape.java
+package p;
+
+public sealed interface Shape permits Shape.Free {
+    non-sealed class Free implements Shape { }
+}
+```
+
+```kotlin
+import p.Shape
+
+class Mine : Shape.Free()
+
+fun main() {
+    val s: Shape = Mine()
+    println(s is Shape.Free)           // prints: true
+}
+```
+
+### protected-java-constructor
+
+Section: [8.3.1](../08-java-interop.md#831-java-supertypes), rule 3.
+
+```java
+// file: p/Handler.java
+package p;
+
+import java.util.List;
+
+public class Handler {
+    public Handler(String name) { System.out.println("new " + name); }
+    protected Handler() { }
+    public void handle(String name, List<String> xs) { System.out.println("Java"); }
+    public List<String> names() { return null; }
+    public static void run(Handler h) { h.handle("a", List.of("b", "cd")); }
+    public static void runNull(Handler h) { h.handle(null, null); }
+}
+```
+
+```kotlin
+import p.Handler
+
+class A : Handler() {
+    fun make(): Handler = Handler()    // error: the constructor is protected
+}
+```
+
+### generic-throwable
+
+Section: [8.3.1](../08-java-interop.md#831-java-supertypes), rule 4.
+
+```kotlin
+class NotFound(key: String) : RuntimeException(key)
+class Failed<T>(val value: T) : RuntimeException()     // error: a Throwable cannot have type parameters
+```
+
+### override-with-non-null-types
+
+Section: [8.3.2](../08-java-interop.md#832-overriding-java-methods), rules 1 and 4. The parameters and the type arguments can be non-null, or nullable as in Java.
+
+```java
+// file: p/Handler.java
+package p;
+
+import java.util.List;
+
+public class Handler {
+    public Handler(String name) { System.out.println("new " + name); }
+    protected Handler() { }
+    public void handle(String name, List<String> xs) { System.out.println("Java"); }
+    public List<String> names() { return null; }
+    public static void run(Handler h) { h.handle("a", List.of("b", "cd")); }
+    public static void runNull(Handler h) { h.handle(null, null); }
+}
+```
+
+```kotlin
+import p.Handler
+
+class A : Handler() {
+    override fun handle(name: String, xs: java.util.List<String>) {
+        println(name.length + xs.size())
+        println(xs.get(1)?.length)
+    }
+    override fun names(): java.util.List<String> = java.util.ArrayList<String>()
+}
+
+class B : Handler() {
+    override fun handle(name: String?, xs: java.util.List<String?>?) {
+        println(name)
+    }
+    override fun names(): java.util.List<String?>? = null
+}
+
+class C : Handler() {
+    override fun handle(name: String, xs: java.util.List<String?>?) { println("C") }
+}
+
+fun main() {
+    Handler.run(A())                   // prints: 3 | 2
+    Handler.run(B())                   // prints: a
+    Handler.runNull(B())               // prints: null
+    Handler.run(C())                   // prints: C
+}
+```
+
+### override-parameter-that-receives-null
+
+Section: [8.3.2](../08-java-interop.md#832-overriding-java-methods), rule 1, and [8.2.6](../08-java-interop.md#826-null-checks), rule 2.
+
+```java
+// file: p/Handler.java
+package p;
+
+import java.util.List;
+
+public class Handler {
+    public Handler(String name) { System.out.println("new " + name); }
+    protected Handler() { }
+    public void handle(String name, List<String> xs) { System.out.println("Java"); }
+    public List<String> names() { return null; }
+    public static void run(Handler h) { h.handle("a", List.of("b", "cd")); }
+    public static void runNull(Handler h) { h.handle(null, null); }
+}
+```
+
+```kotlin
+import p.Handler
+
+class A : Handler() {
+    override fun handle(name: String, xs: java.util.List<String>) { println("not executed") }
+}
+
+fun main() {
+    Handler.runNull(A())               // panics
+}
+```
+
+### override-with-other-parameter-types
+
+Section: [8.3.2](../08-java-interop.md#832-overriding-java-methods), rule 1. An annotated position and the elements of an array keep their types.
+
+```java
+// file: p/Fixed.java
+package p;
+
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
+public class Fixed {
+    public void maybe(@Nullable String s) { }
+    public void never(@NotNull String s) { }
+    public void array(String[] a) { }
+    public void var(String... a) { }
+    public void number(int n) { }
+}
+```
+
+```kotlin
+import p.Fixed
+
+class A : Fixed() {
+    override fun maybe(s: String) { }              // error: annotated as nullable
+    override fun never(s: String?) { }             // error: annotated as non-null
+    override fun array(a: Array<out String>) { }   // error: the elements are String?
+    override fun `var`(vararg a: String) { }       // error: the elements are String?
+    override fun number(n: Int) { }                // error: int is Int32
+}
+```
+
+### override-with-arrays
+
+Section: [8.3.2](../08-java-interop.md#832-overriding-java-methods), rules 1 and 2.
+
+```java
+// file: p/Arrays2.java
+package p;
+
+public class Arrays2 {
+    public void array(String[] a) { }
+    public void rest(String... a) { }
+    public <T> T[] fill(T[] a) { return a; }
+    public static void run(Arrays2 x) {
+        x.array(new String[] { "a" });
+        x.rest("b", "c");
+        System.out.println(x.fill(new Integer[] { 7 }).length);
+    }
+}
+```
+
+```kotlin
+import p.Arrays2
+
+class A : Arrays2() {
+    override fun array(a: Array<out String?>) { println(a[0]) }
+    override fun rest(vararg a: String?) { println(a.size) }
+    override fun <T> fill(a: Array<T?>?): Array<T?>? = a
+}
+
+class B : Arrays2() {
+    override fun array(a: Array<String?>?) { println("B") }
+}
+
+fun main() {
+    Arrays2.run(A())                   // prints: a | 2 | 1
+    B().array(null)                    // prints: B
+}
+```
+
+### override-with-type-arguments
+
+Section: [8.3.2](../08-java-interop.md#832-overriding-java-methods), rule 1. The types are compared after the type arguments have been substituted.
+
+```java
+// file: p/Sink.java
+package p;
+
+public interface Sink<T> {
+    void accept(T x);
+    static <T> void send(Sink<T> s, T x) { s.accept(x); }
+}
+```
+
+```kotlin
+import p.Sink
+
+class A : Sink<String> { override fun accept(x: String) { println(x.length) } }
+class B : Sink<String> { override fun accept(x: String?) { println(x) } }
+class C : Sink<String?> { override fun accept(x: String) { println(x.length) } }
+class D<T> : Sink<T> { override fun accept(x: T) { println(x) } }
+class E : Sink<Int> { override fun accept(x: Int) { println(x + 1) } }
+
+fun main() {
+    Sink.send(A(), "abc")              // prints: 3
+    Sink.send(B(), null)               // prints: null
+    Sink.send(C(), "ab")               // prints: 2
+    Sink.send(D<String>(), "d")        // prints: d
+    Sink.send(E(), 1)                  // prints: 2
+}
+```
+
+### override-of-primitive-and-boxed-parameters
+
+Section: [8.3.2](../08-java-interop.md#832-overriding-java-methods), rule 3.
+
+```java
+// file: p/Both.java
+package p;
+
+public class Both {
+    public void f(int x) { System.out.println("int"); }
+    public void f(Integer x) { System.out.println("Integer"); }
+    public void g(Integer x) { }
+    public static void run(Both b) {
+        b.f(1);
+        b.f(Integer.valueOf(1));
+        b.g(5);
+    }
+}
+```
+
+```kotlin
+import p.Both
+
+class A : Both() {
+    override fun f(x: Int32) { println("A") }
+    override fun g(x: Int32) { println(x) }
+}
+
+class B : Both() {
+    override fun f(x: Int32?) { println("B") }
+}
+
+fun main() {
+    Both.run(A())                      // prints: A | Integer | 5
+    Both.run(B())                      // prints: int | B
+}
+```
+
+### override-with-a-wrong-return-type
+
+Section: [8.3.2](../08-java-interop.md#832-overriding-java-methods), rule 4.
+
+```java
+// file: p/Results.java
+package p;
+
+import java.util.List;
+import org.jetbrains.annotations.NotNull;
+
+public class Results {
+    public String text() { return ""; }
+    public @NotNull String sure() { return ""; }
+    public String[] array() { return null; }
+    public List<String> list() { return null; }
+}
+```
+
+```kotlin
+import p.Results
+
+class A : Results() {
+    override fun text(): Any = ""                      // error: Any is not a subtype of String?
+    override fun sure(): String? = null                // error: String? is not a subtype of String
+    override fun array(): Array<String> = Array<String>(1)     // error: the elements are String?
+    override fun list(): java.util.List<Any>? = null   // error: the type argument is String or String?
+}
+```
+
+### override-of-a-generic-java-method
+
+Section: [8.3.2](../08-java-interop.md#832-overriding-java-methods), rule 5.
+
+```java
+// file: p/Maxes.java
+package p;
+
+public class Maxes {
+    public <T extends Comparable<T>> T max(T a, T b) { return a; }
+}
+```
+
+```kotlin
+import p.Maxes
+
+class A : Maxes() {
+    override fun <T : Comparable<T>> max(a: T, b: T): T = if a.compareTo(b) < 0 { b } else { a }
+}
+
+fun main() {
+    println(A().max("a", "b"))         // prints: b
+}
+```
+
+### override-with-other-bounds
+
+Section: [8.3.2](../08-java-interop.md#832-overriding-java-methods), rule 5.
+
+```java
+// file: p/Maxes.java
+package p;
+
+public class Maxes {
+    public <T extends Comparable<T>> void max(T a) { }
+}
+```
+
+```kotlin
+import p.Maxes
+
+class A : Maxes() {
+    override fun <T> max(a: T) { }     // error: the bound Comparable<T> is missing
+}
+```
+
+### override-of-a-garlic-override
+
+Section: [8.3.2](../08-java-interop.md#832-overriding-java-methods), rule 6.
+
+```java
+// file: p/Sink.java
+package p;
+
+public interface Sink<T> { void accept(T x); }
+```
+
+```kotlin
+import p.Sink
+
+open class A : Sink<String> { override fun accept(x: String) { } }
+class B : A() { override fun accept(x: String) { } }
+class C : A() { override fun accept(x: String?) { } }      // error: A.accept has a String
+```
+
+### override-of-several-java-methods
+
+Section: [8.3.2](../08-java-interop.md#832-overriding-java-methods), rule 7. The annotated method decides.
+
+```java
+// file: p/Plain.java
+package p;
+
+public interface Plain { void f(String s); }
+```
+
+```java
+// file: p/Strict.java
+package p;
+
+import org.jetbrains.annotations.NotNull;
+
+public interface Strict { void f(@NotNull String s); }
+```
+
+```kotlin
+import p.Plain
+import p.Strict
+
+class A : Plain, Strict { override fun f(s: String) { } }
+class B : Plain, Strict { override fun f(s: String?) { } }     // error: Strict.f has a String
+```
+
+### inherited-java-implementation
+
+Section: [8.3.2](../08-java-interop.md#832-overriding-java-methods), rule 8.
+
+```java
+// file: p/Base.java
+package p;
+
+import java.util.List;
+
+public class Base {
+    public void add(List<String> xs) { System.out.println(xs.size()); }
+    public String title() { return "Java"; }
+}
+```
+
+```kotlin
+import p.Base
+
+interface Adder { fun add(xs: java.util.List<String>) }
+interface Titled { fun title(): String? }
+
+class A : Base(), Adder, Titled
+
+fun main() {
+    val a: Adder = A()
+    a.add(java.util.ArrayList<String>())       // prints: 0
+    val t: Titled = A()
+    println(t.title())                 // prints: Java
+}
+```
+
+### inherited-java-implementation-with-a-nullable-result
+
+Section: [8.3.2](../08-java-interop.md#832-overriding-java-methods), rule 8.
+
+```java
+// file: p/Base.java
+package p;
+
+import java.util.List;
+
+public class Base {
+    public void add(List<String> xs) { System.out.println(xs.size()); }
+    public String title() { return "Java"; }
+}
+```
+
+```kotlin
+import p.Base
+
+interface Titled { fun title(): String }
+
+class A : Base(), Titled               // error: Base.title returns a String?
+class B : Base(), Titled { override fun title(): String = super.title() ?: "" }
+```
+
+### java-default-methods
+
+Section: [8.3.2](../08-java-interop.md#832-overriding-java-methods), second paragraph.
+
+```java
+// file: p/D1.java
+package p;
+
+public interface D1 { default String hi() { return "D1"; } }
+```
+
+```java
+// file: p/D2.java
+package p;
+
+public interface D2 { default String hi() { return "D2"; } }
+```
+
+```java
+// file: p/D3.java
+package p;
+
+public interface D3 extends D1 { default String hi() { return "D3"; } }
+```
+
+```java
+// file: p/Impl.java
+package p;
+
+public class Impl implements D1 { }
+```
+
+```kotlin
+import p.D1
+import p.D2
+import p.D3
+import p.Impl
+
+class A : D1
+class B : D1 { override fun hi(): String = "B" + super.hi() }
+class C : D1, D2 { override fun hi(): String = "${super<D1>.hi()}${super<D2>.hi()}" }
+class D : Impl(), D3                   // D3.hi overrides D1.hi
+
+fun main() {
+    println(A().hi())                  // prints: D1
+    println(B().hi())                  // prints: BD1
+    println(C().hi())                  // prints: D1D2
+    println(D().hi())                  // prints: D3
+}
+```
+
+### conflicting-java-default-methods
+
+Section: [8.3.2](../08-java-interop.md#832-overriding-java-methods), second paragraph, and [7.7.5](../07-declarations.md#775-overriding), rule 6.
+
+```java
+// file: p/D1.java
+package p;
+
+public interface D1 { default String hi() { return "D1"; } }
+```
+
+```java
+// file: p/D2.java
+package p;
+
+public interface D2 { default String hi() { return "D2"; } }
+```
+
+```java
+// file: p/HasHi.java
+package p;
+
+public class HasHi { public String hi() { return "HasHi"; } }
+```
+
+```kotlin
+import p.D1
+import p.D2
+import p.HasHi
+
+class A : D1, D2                       // error: two implementations of hi
+class B : HasHi(), D1                  // error: two implementations of hi
+```
+
+### java-methods-that-are-not-open
+
+Section: [8.3.2](../08-java-interop.md#832-overriding-java-methods), second paragraph and rule 10.
+
+```java
+// file: p/Closed.java
+package p;
+
+public class Closed {
+    public final void fin() { }
+    public static void stat() { }
+    public String field = "";
+    public void act() { }
+    public String getName() { return ""; }
+}
+```
+
+```kotlin
+import p.Closed
+
+class A : Closed() {
+    override fun fin() { }             // error: final
+    override fun stat() { }            // error: static
+    override val field: String = ""    // error: a field is not open
+    fun act() { }                      // error: override is missing
+    override val name: String = ""     // error: getName is overridden as a function
+}
+```
+
+### override-of-java-members-with-restricted-access
+
+Section: [8.3.2](../08-java-interop.md#832-overriding-java-methods), rule 9. The Garlic file is in the package of the Java class.
+
+```java
+// file: p/Hidden.java
+package p;
+
+public abstract class Hidden {
+    abstract void secret();
+    protected void prot() { System.out.println("Java"); }
+    public static void run(Hidden h) { h.secret(); h.prot(); }
+}
+```
+
+```kotlin
+package p
+
+class A : Hidden() {
+    override fun secret() { println("A") }
+}
+
+class B : Hidden() {
+    public override fun secret() { println("B") }
+    public override fun prot() { println("prot") }
+}
+
+class C : Hidden() {
+    internal override fun secret() { println("C") }
+}
+
+fun main() {
+    Hidden.run(A())                    // prints: A | Java
+    B().secret()                       // prints: B
+    B().prot()                         // prints: prot
+    C().secret()                       // prints: C
+}
+```
+
+### abstract-java-method-that-is-not-visible
+
+Section: [8.3.2](../08-java-interop.md#832-overriding-java-methods), rule 9.
+
+```java
+// file: p/Hidden.java
+package p;
+
+public abstract class Hidden {
+    abstract void secret();
+    protected void prot() { }
+}
+```
+
+```kotlin
+package q
+
+import p.Hidden
+
+abstract class A : Hidden()
+class B : Hidden()                     // error: secret is abstract and not visible
+abstract class C : Hidden() {
+    private override fun prot() { }    // error: less visible than protected
+}
+```
+
+### override-of-a-java-operator
+
+Section: [8.3.2](../08-java-interop.md#832-overriding-java-methods), rules 1, 4, and 10. `get` and `iterator` can be used as operators.
+
+```kotlin
+class Names : java.lang.Iterable<String> {
+    override fun iterator(): java.util.Iterator<String> = One()
+}
+
+class One : java.util.Iterator<String> {
+    var done = false
+    override fun hasNext(): Boolean = !done
+    override fun next(): String {
+        done = true
+        return "one"
+    }
+}
+
+class Fixed : java.util.AbstractList<String>() {
+    override fun size(): Int32 = 1
+    override fun get(index: Int32): String = "x"
+}
+
+fun main() {
+    for n in Names() { println(n) }    // prints: one
+    println(Fixed()[0].length)         // prints: 1
+}
+```
+
+### java-collections-implemented-in-garlic
+
+Section: [8.3.3](../08-java-interop.md#833-overriding-members-of-the-java-collections), and rule 1. Arguments of a wrong type, and `null`, do not reach the body.
+
+```java
+// file: p/Raw.java
+package p;
+
+import java.util.List;
+import java.util.Map;
+
+public class Raw {
+    @SuppressWarnings("unchecked")
+    public static void list(List xs, Object o) {
+        System.out.println(xs.contains(o));
+        System.out.println(xs.indexOf(o));
+        System.out.println(xs.remove(0));
+    }
+    @SuppressWarnings("unchecked")
+    public static void map(Map m, Object o) {
+        System.out.println(m.get(o));
+        System.out.println(m.getOrDefault(o, "default"));
+        System.out.println(m.containsKey(o));
+    }
+}
+```
+
+```kotlin
+import p.Raw
+
+class L : java.util.AbstractList<String>() {
+    override fun size(): Int32 = 1
+    override fun get(index: Int32): String = "x"
+    override fun contains(o: String): Boolean = true
+    override fun indexOf(o: String): Int32 = 5
+    override fun removeAt(index: Int32): String = "removed"
+}
+
+class M : java.util.HashMap<String, String>() {
+    override fun get(key: String): String? = "v"
+    override fun getOrDefault(key: String, defaultValue: String): String = "w"
+    override fun containsKey(key: String): Boolean = true
+}
+
+fun main() {
+    Raw.list(L(), "a")                 // prints: true | 5 | removed
+    Raw.list(L(), 1)                   // prints: false | -1 | removed
+    Raw.list(L(), null)                // prints: false | -1 | removed
+    Raw.map(M(), "a")                  // prints: v | w | true
+    Raw.map(M(), 1)                    // prints: null | default | false
+    Raw.map(M(), null)                 // prints: null | default | false
+}
+```
+
+### generic-java-collection-implemented-in-garlic
+
+Section: [8.3.3](../08-java-interop.md#833-overriding-members-of-the-java-collections), rules 2 and 3.
+
+```java
+// file: p/Numbers.java
+package p;
+
+import java.util.Collection;
+import java.util.List;
+
+public class Numbers {
+    public static void test(Collection<?> c) { System.out.println(c.containsAll(List.of(1))); }
+}
+```
+
+```java
+// file: p/Raw.java
+package p;
+
+import java.util.List;
+import java.util.Map;
+
+public class Raw {
+    @SuppressWarnings("unchecked")
+    public static void list(List xs, Object o) {
+        System.out.println(xs.contains(o));
+        System.out.println(xs.indexOf(o));
+        System.out.println(xs.remove(0));
+    }
+    @SuppressWarnings("unchecked")
+    public static void map(Map m, Object o) {
+        System.out.println(m.get(o));
+        System.out.println(m.getOrDefault(o, "default"));
+        System.out.println(m.containsKey(o));
+    }
+}
+```
+
+```kotlin
+import p.Numbers
+import p.Raw
+
+class L<E>(val x: E) : java.util.AbstractList<E>() {
+    override fun size(): Int32 = 1
+    override fun get(index: Int32): E = x
+    override fun contains(o: E): Boolean = true
+    override fun indexOf(o: E): Int32 = 5
+    override fun removeAt(index: Int32): E = x
+}
+
+class All : java.util.ArrayList<String>() {
+    override fun containsAll(c: java.util.Collection<out String>): Boolean = true
+}
+
+fun main() {
+    Raw.list(L<String>("x"), 1)        // prints: true | 5 | x
+    Numbers.test(All())                // prints: true
+}
+```
+
+### wrong-overrides-of-java-collections
+
+Section: [8.3.3](../08-java-interop.md#833-overriding-members-of-the-java-collections), first paragraph, and [8.3.4](../08-java-interop.md#834-methods-with-the-same-signature), rule 1.
+
+```kotlin
+class L : java.util.ArrayList<String>() {
+    override fun contains(o: Any?): Boolean = true     // error: the parameter is a String
+    override fun remove(index: Int32): String = ""     // error: the name is removeAt
+}
+```
+
+### functions-that-clash-with-java-methods
+
+Section: [8.3.4](../08-java-interop.md#834-methods-with-the-same-signature), rule 1.
+
+```java
+// file: p/Base.java
+package p;
+
+public class Base {
+    public static void stat() { }
+}
+```
+
+```kotlin
+import p.Base
+
+class A {
+    fun wait() { }                     // error: Object.wait() is final
+    fun wait(n: Int) { }               // error: wait(long)
+    fun wait(n: Int32) { }             // OK: Object has no wait(int)
+    fun notify() { }                   // error: Object.notify() is final
+}
+
+class B : Base() {
+    fun stat() { }                     // error: the signature of the static method
+}
+
+class C : java.util.ArrayList<String>() {
+    fun remove(index: Int32): String = ""      // error: the signature of List.remove(int)
+}
+```
+
+### clone-and-finalize
+
+Section: [8.3.4](../08-java-interop.md#834-methods-with-the-same-signature), rules 2 and 3.
+
+```kotlin
+class Buffer(var size: Int) : Cloneable {
+    public override fun clone(): Buffer = super.clone() as Buffer
+}
+
+class Handle {
+    protected fun finalize() { }
+}
+
+fun main() {
+    val a = Buffer(1)
+    val b = a.clone()
+    b.size = 2
+    println(a.size)                    // prints: 1
+    println(b.size)                    // prints: 2
+}
+```
+
+### clone-without-cloneable
+
+Section: [8.3.4](../08-java-interop.md#834-methods-with-the-same-signature), rules 2 and 3.
+
+```kotlin
+class A {
+    override fun clone(): Any = A()    // error: A is not Cloneable
+}
+
+class B {
+    fun clone(): B = B()               // OK: a new function
+}
+
+class C {
+    override fun finalize() { }        // error: finalize is declared without override
+}
+```
+
+### property-that-hides-a-java-field
+
+Section: [8.3.4](../08-java-interop.md#834-methods-with-the-same-signature), rule 4.
+
+```java
+// file: p/Fields.java
+package p;
+
+public class Fields {
+    public String title = "Java";
+}
+```
+
+```kotlin
+import p.Fields
+
+class A : Fields() {
+    val title: Int = 3
+}
+
+fun main() {
+    println(A().title)                 // prints: 3
+    val f: Fields = A()
+    println(f.title)                   // prints: Java
+}
+```
+
+### field-does-not-implement-a-property
+
+Section: [8.3.4](../08-java-interop.md#834-methods-with-the-same-signature), rule 4.
+
+```java
+// file: p/Fields.java
+package p;
+
+public class Fields {
+    public String title = "Java";
+}
+```
+
+```kotlin
+import p.Fields
+
+interface Titled { val title: String? }
+
+class A : Fields(), Titled             // error: title is not implemented
+```
+
 ## Rules covered
 
 | Rule | Cases |
@@ -2601,6 +3710,7 @@ fun f() {
 | 8.1.2 rule 4: arrays of references in parameters are projected with `out` | `arrays`, `arrays-that-are-not-projected` |
 | 8.1.2 rule 5: `? extends U` for a parameter declared `in` is `*` | `wildcard-for-a-contravariant-parameter` |
 | 8.1.2 rule 6: bounds of Java type parameters | `bounds-of-java-type-parameters`, `supertypes-enums-and-class-literals` |
+| 8.1.2 rule 7: `Serializable` and `Cloneable` | `built-in-types-are-serializable`, `built-in-types-have-no-other-java-supertypes` |
 | 8.1.2 Open: boxed classes in Garlic code, Kotlin types without a Java counterpart, inner classes of generic classes | not checked: Open |
 | 8.1.3: every position other than primitive types and `void`, including boxed classes | `primitive-types`, `boxed-types`, `boxed-types-are-nullable` |
 | 8.1.3 rule 1: nullness annotations | `nullness-annotations`, `nullness-annotations-are-checked` |
@@ -2640,6 +3750,7 @@ fun f() {
 | 8.2.2: fields are properties, `val` if `final`, and never stable | `java-fields`, `final-fields-and-smart-casts` |
 | 8.2.2: constants | `java-constants`, `final-field-that-is-not-a-constant` |
 | 8.1.3: enum constants and constant fields are non-null | `java-enum-class`, `java-constants`, `final-field-that-is-not-a-constant` |
+| 8.1.3: `toString()` is non-null | `to-string-of-java-classes` |
 | 8.1.3: `iterator()` is non-null | `java-methods-as-operators` |
 | 8.2.3 rule 1: overloads and constructors | `java-overloads`, `constructor-calls-are-not-nullable` |
 | 8.2.3 rule 2: `vararg` parameters | `java-varargs`, `java-varargs-need-a-spread` |
@@ -2655,12 +3766,13 @@ fun f() {
 | 8.2.4 rule 6: no getter, or several | `methods-that-are-not-getters`, `getters-with-the-same-name` |
 | 8.2.4 rule 7: a field takes precedence | `field-before-getter` |
 | 8.2.4 rule 8: not stable | `synthetic-properties-are-not-stable` |
+| 8.2.4 rule 9: overrides of getters in Garlic | `getter-overridden-in-garlic`, `garlic-functions-are-not-getters` |
 | 8.2.5 table: parameters that are keys or elements | `keys-and-elements-of-java-collections`, `wrong-keys-and-elements` |
 | 8.2.5 rule 1: methods that override them | `keys-and-elements-of-java-collections`, `wrong-keys-and-elements` |
 | 8.2.5 rule 2: projected receivers | `projected-java-collections`, `default-of-a-projected-java-map` |
 | 8.2.5 rule 3: `removeAt` | `keys-and-elements-of-java-collections`, `wrong-keys-and-elements` |
 | 8.2.6 rule 1: results and fields are checked | `null-from-a-non-null-method`, `null-from-a-non-null-field`, `null-from-a-generic-method` |
-| 8.2.6 rule 2: arguments of converted functions are checked | `sam-parameter-that-receives-null` |
+| 8.2.6 rule 2: arguments of converted functions and of overrides are checked | `sam-parameter-that-receives-null`, `override-parameter-that-receives-null` |
 | 8.2.6 rule 3: elements are checked when they are read | `null-from-a-generic-method` |
 | 8.2.6 rule 4: the elements of arrays are not checked | `elements-of-an-array-are-not-checked` |
 | 8.2.6: the message SHOULD name the declaration | not checked: the message is not part of the output of a case |
@@ -2669,3 +3781,26 @@ fun f() {
 | 8.2.7 rule 2: projections | `sam-with-declared-parameter-types` |
 | 8.2.7 rule 3: declared non-null parameter types | `sam-with-declared-parameter-types`, `sam-parameters-without-types-are-nullable` |
 | 8.2.7 rule 4: annotated parameters and function values | `sam-parameter-that-is-annotated-nullable`, `sam-with-function-values` |
+| 8.3.1 rule 1: Java types that cannot be supertypes | `java-types-that-cannot-be-supertypes` |
+| 8.3.1 rule 2: `sealed` Java types | `java-types-that-cannot-be-supertypes`, `non-sealed-java-class` |
+| 8.3.1 rule 3: constructors of the superclass | `java-superclass-and-interface`, `protected-java-constructor` |
+| 8.3.1 rule 4: no type parameters for subclasses of `Throwable` | `generic-throwable` |
+| 8.3.2: which methods are open, and default methods | `java-methods-that-are-not-open`, `java-default-methods`, `conflicting-java-default-methods` |
+| 8.3.2 rule 1: parameter types | `override-with-non-null-types`, `override-parameter-that-receives-null`, `override-with-other-parameter-types`, `override-with-type-arguments` |
+| 8.3.2 rule 2: arrays | `override-with-arrays` |
+| 8.3.2 rule 3: exact types take precedence | `override-of-primitive-and-boxed-parameters` |
+| 8.3.2 rule 4: return types | `override-with-non-null-types`, `override-with-a-wrong-return-type`, `override-of-a-java-operator` |
+| 8.3.2 rule 5: bounds of type parameters | `override-of-a-generic-java-method`, `override-with-other-bounds` |
+| 8.3.2 rule 6: overrides of overrides | `override-of-a-garlic-override` |
+| 8.3.2 rule 7: several supertypes | `override-of-several-java-methods` |
+| 8.3.2 rule 8: inherited implementations | `inherited-java-implementation`, `inherited-java-implementation-with-a-nullable-result` |
+| 8.3.2 rule 9: visibility, and abstract methods that are not visible | `override-of-java-members-with-restricted-access`, `abstract-java-method-that-is-not-visible` |
+| 8.3.2 rule 10: getters and operators | `java-methods-that-are-not-open`, `getter-overridden-in-garlic`, `override-of-a-java-operator` |
+| 8.3.3: parameter types and names, and arguments of a wrong type | `java-collections-implemented-in-garlic`, `wrong-overrides-of-java-collections` |
+| 8.3.3 rule 1: `null` for a non-null parameter | `java-collections-implemented-in-garlic` |
+| 8.3.3 rule 2: parameters whose type is a type parameter | `generic-java-collection-implemented-in-garlic` |
+| 8.3.3 rule 3: `containsAll`, `removeAll`, and `retainAll` | `generic-java-collection-implemented-in-garlic` |
+| 8.3.4 rule 1: the signature of an inherited Java method | `functions-that-clash-with-java-methods`, `wrong-overrides-of-java-collections` |
+| 8.3.4 rule 2: `finalize` and `clone` are declared without `override`, and `finalize` SHOULD warn | `clone-and-finalize`, `clone-without-cloneable` |
+| 8.3.4 rule 3: `clone` of a `Cloneable` | `clone-and-finalize`, `clone-without-cloneable` |
+| 8.3.4 rule 4: properties and Java fields, and SHOULD warn | `property-that-hides-a-java-field`, `field-does-not-implement-a-property` |

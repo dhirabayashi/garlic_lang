@@ -1374,6 +1374,22 @@ class B : A() {
 }
 ```
 
+### overriding-a-generic-function
+
+Section: [7.7.5](../07-declarations.md#775-overriding), rule 1. The names of the type parameters can differ, but not their bounds.
+
+```kotlin
+open class A {
+    open fun <T> f(x: T): T = x
+    open fun <T> g(x: T) { }
+}
+
+class B : A() {
+    override fun <U> f(x: U): U = x
+    override fun <T : Any> g(x: T) { } // error: the bound is different
+}
+```
+
 ### private-member-of-a-superclass
 
 Section: [7.7.5](../07-declarations.md#775-overriding). A function with the signature of a `private` member is a new member.
