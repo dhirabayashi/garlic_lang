@@ -5693,8 +5693,9 @@ import p.OnMethod
 class A {
     var a = 1
         @OnMethod private set          // error: the setter has no method
-    var b = 1
-        @OnMethod private set(value) { field = value }
+    var b: Int
+        get() = 1
+        @OnMethod private set(value) { println(value) }
 }
 ```
 
