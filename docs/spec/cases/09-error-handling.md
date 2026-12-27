@@ -2091,6 +2091,649 @@ fun f(r: java.io.StringReader, n: Int): Int {
 }                                          // error: the end can be reached
 ```
 
+### catching-converts-an-exception
+
+Section: [9.4.1](../09-error-handling.md#941-the-function-catching), rules 2 and 3. A subclass is converted too, and the exception itself is the error.
+
+```java
+// file: p/Files.java
+package p;
+
+import java.io.FileNotFoundException;
+import java.io.IOException;
+
+public class Files {
+    // fails with a FileNotFoundException for "", and with an IOException for a long name
+    public static long size(String name) throws IOException {
+        if (name.isEmpty()) throw new FileNotFoundException("no name");
+        if (name.length() > 3) throw new IOException("too long");
+        return name.length();
+    }
+}
+```
+
+```kotlin
+import java.io.IOException
+import p.Files
+
+fun size(name: String): Result<Int, IOException> = catching<IOException> {
+    println("size [$name]")
+    val n = Files.size(name)
+    println("done")
+    n
+}
+
+fun main() {
+    println(size("ab") == Ok(2))           // prints: size [ab] | done | true
+    val r = size("long")                   // prints: size [long]
+    println(r is Err && r.error.message == "too long")     // prints: true
+    val s = size("")                       // prints: size []
+    println(s is Err && s.error is java.io.FileNotFoundException)  // prints: true
+    val e = IOException("same")
+    println(catching<IOException> { panic(e) } == Err(e))  // prints: true
+}
+```
+
+### other-exceptions-are-not-converted
+
+Section: [9.4.1](../09-error-handling.md#941-the-function-catching), rule 3.
+
+```java
+// file: p/Panics.java
+package p;
+
+import java.util.function.Supplier;
+
+public class Panics {
+    // calls f, and prints its value or the exception, with the suppressed ones
+    public static void show(Supplier<Object> f) {
+        try {
+            System.out.println(f.get());
+        } catch (Throwable e) {
+            StringBuilder s = new StringBuilder(text(e));
+            for (Throwable x : e.getSuppressed()) s.append(" + ").append(text(x));
+            System.out.println(s);
+        }
+    }
+    static String text(Throwable e) { return e.getClass().getSimpleName() + ": " + e.getMessage(); }
+    public static Throwable caught(Supplier<Object> f) {
+        try {
+            f.get();
+            return null;
+        } catch (Throwable e) {
+            return e;
+        }
+    }
+}
+```
+
+```java
+// file: p/Files.java
+package p;
+
+import java.io.FileNotFoundException;
+import java.io.IOException;
+
+public class Files {
+    // fails with a FileNotFoundException for "", and with an IOException for a long name
+    public static long size(String name) throws IOException {
+        if (name.isEmpty()) throw new FileNotFoundException("no name");
+        if (name.length() > 3) throw new IOException("too long");
+        return name.length();
+    }
+}
+```
+
+```kotlin
+import java.io.FileNotFoundException
+import java.io.IOException
+import p.Files
+import p.Panics
+
+fun main() {
+    Panics.show { catching<FileNotFoundException> { Files.size("long") } }         // prints: IOException: too long
+    Panics.show { catching<IOException> { panic("other") } }       // prints: PanicException: other
+    Panics.show {
+        val r = catching<IOException> {
+            val s = catching<FileNotFoundException> { Files.size("long") }
+            println("not reached")
+            0
+        }
+        r is Err
+    }                                      // prints: true
+}
+```
+
+### catching-panics
+
+Section: [9.4.1](../09-error-handling.md#941-the-function-catching), rule 4. Every class of exceptions is permitted.
+
+```kotlin
+fun endless(n: Int): Int = endless(n) + 1
+
+fun main() {
+    val zero = 0
+    println(catching<ArithmeticException> { 1 / zero } is Err)     // prints: true
+    println(catching<RuntimeException> { 1 / zero } is Err)        // prints: true
+    println(catching<PanicException> { panic("a") } is Err)        // prints: true
+    println(catching<Throwable> { panic("a") } is Err)     // prints: true
+    println(catching<StackOverflowError> { endless(1) } is Err)    // prints: true
+    val n = catching<NumberFormatException> { java.lang.Long.parseLong("x") } else { -1 }
+    println(n)                             // prints: -1
+}
+```
+
+### type-arguments-of-catching
+
+Section: [9.4.1](../09-error-handling.md#941-the-function-catching), rule 1. Exactly the error type is written.
+
+```java
+// file: p/Files.java
+package p;
+
+import java.io.FileNotFoundException;
+import java.io.IOException;
+
+public class Files {
+    // fails with a FileNotFoundException for "", and with an IOException for a long name
+    public static long size(String name) throws IOException {
+        if (name.isEmpty()) throw new FileNotFoundException("no name");
+        if (name.length() > 3) throw new IOException("too long");
+        return name.length();
+    }
+}
+```
+
+```kotlin
+import java.io.IOException
+import p.Files
+
+fun <X : Throwable> f(name: String): Result<Int, IOException> {
+    val a = catching { Files.size(name) }  // error: the error type is needed
+    val b: Result<Int, IOException> = catching { Files.size(name) }        // error: even if it is expected
+    val c = catching<IOException, Int> { Files.size(name) }        // error: the success type is not written
+    val h: Any = catching<Nothing> { Files.size(name) }    // error: Nothing cannot be a reified argument
+    val d = catching<String> { Files.size(name) }  // error: String is not a Throwable
+    val e = catching<IOException?> { Files.size(name) }    // error: nor is a nullable type
+    val g = catching<X> { Files.size(name) }       // error: X is not reified
+    return catching<IOException> { Files.size(name) }      // OK
+}
+```
+
+### the-success-type-of-catching
+
+Section: [9.4.1](../09-error-handling.md#941-the-function-catching), rule 1. It is inferred from the block and the expected type.
+
+```java
+// file: p/Files.java
+package p;
+
+import java.io.FileNotFoundException;
+import java.io.IOException;
+
+public class Files {
+    // fails with a FileNotFoundException for "", and with an IOException for a long name
+    public static long size(String name) throws IOException {
+        if (name.isEmpty()) throw new FileNotFoundException("no name");
+        if (name.length() > 3) throw new IOException("too long");
+        return name.length();
+    }
+}
+```
+
+```kotlin
+import java.io.IOException
+import p.Files
+
+inline fun <reified E : Throwable> sizeOr(name: String, other: Int): Int =
+    catching<E> { Files.size(name) } else { other }
+fun three(): Int = 3
+
+fun main() {
+    val a: Result<Any?, Exception> = catching<IOException> { Files.size("ab") }
+    println(a == Ok(2))                    // prints: true
+    val c: Result<Unit, IOException> = catching<IOException> { println("unit") }   // prints: unit
+    val d = catching<IOException> {
+        if c is Err { return }
+        val n: Int? = null
+        n
+    }
+    val e: Result<Int?, IOException> = d
+    println(e == Ok(null))                 // prints: true
+    val f = { 1 }
+    println(catching<RuntimeException>(f) == Ok(1))        // prints: true
+    println(catching<RuntimeException>(fun(): Int { return 2 }) == Ok(2))  // prints: true
+    println(catching<RuntimeException>(::three) == Ok(3))  // prints: true
+    val g: Result<Int, IOException> = catching<IOException> { java.io.StringReader("a").read() }    // an Int32 is widened
+    println(g == Ok(97))                   // prints: true
+    val h: Result<Unit, IOException> = catching<IOException> { Files.size("ab") }   // the Int is discarded
+    println(h == Ok(Unit))                 // prints: true
+    println(sizeOr<IOException>("ab", 0))  // prints: 2
+    println(sizeOr<IOException>("long", 0))        // prints: 0
+}
+```
+
+### type-arguments-of-other-functions
+
+Section: [9.4.1](../09-error-handling.md#941-the-function-catching), rule 1, and [5.6](../05-expressions.md#56-type-argument-inference). A function of the program with the name `catching` is an ordinary function.
+
+```kotlin
+inline fun <reified E : Throwable, T> attempt(block: () -> T): Result<T, E> = catching<E> { block() }
+
+fun f() {
+    val a = attempt<RuntimeException> { 1 }        // error: two type arguments are needed
+    val b = attempt<RuntimeException, Int> { 1 }   // OK
+    fun <A, B> catching(a: A, b: B): A = a
+    val c = catching<Int>(1, 2)            // error: the local function needs two
+    val d = catching<Int, Int>(1, 2)       // OK
+}
+```
+
+### jumps-out-of-catching
+
+Section: [9.4.1](../09-error-handling.md#941-the-function-catching), rule 5. They leave the enclosing function or loop, and `catching` gives no value.
+
+```java
+// file: p/Files.java
+package p;
+
+import java.io.FileNotFoundException;
+import java.io.IOException;
+
+public class Files {
+    // fails with a FileNotFoundException for "", and with an IOException for a long name
+    public static long size(String name) throws IOException {
+        if (name.isEmpty()) throw new FileNotFoundException("no name");
+        if (name.length() > 3) throw new IOException("too long");
+        return name.length();
+    }
+}
+```
+
+```kotlin
+import java.io.IOException
+import p.Files
+
+fun parse(s: String): Result<Int, String> = if s.length == 1 { Ok(s[0] - '0') } else { Err("bad $s") }
+
+fun f(name: String, s: String): Result<Int, String> {
+    val r = catching<IOException> {
+        if name == "x" { return Ok(-1) }
+        Files.size(name) + parse(s)?
+    }
+    println("after")
+    return Ok(r else { 0 })
+}
+
+fun main() {
+    println(f("x", "1") == Ok(-1))         // prints: true
+    println(f("ab", "1") == Ok(3))         // prints: after | true
+    println(f("ab", "11") == Err("bad 11"))        // prints: true
+    println(f("long", "1") == Ok(0))       // prints: after | true
+    for i in 1 ..< 5 {
+        val r = catching<Throwable> {
+            if i == 2 { continue }
+            if i == 4 { break }
+            i
+        }
+        println(r == Ok(i))
+    }                                      // prints: true | true
+    println(catching<IOException> { parse("11") } == Ok(Err("bad 11")))    // prints: true
+}
+```
+
+### return-from-the-block-of-catching
+
+Section: [9.4.1](../09-error-handling.md#941-the-function-catching), rules 2 and 5. `return@catching` gives the block its value.
+
+```java
+// file: p/Files.java
+package p;
+
+import java.io.FileNotFoundException;
+import java.io.IOException;
+
+public class Files {
+    // fails with a FileNotFoundException for "", and with an IOException for a long name
+    public static long size(String name) throws IOException {
+        if (name.isEmpty()) throw new FileNotFoundException("no name");
+        if (name.length() > 3) throw new IOException("too long");
+        return name.length();
+    }
+}
+```
+
+```kotlin
+import java.io.IOException
+import p.Files
+
+fun f(n: Int): Int {
+    val r = catching<IOException> {
+        if n == 0 { return@catching 10 }
+        Files.size("ab")
+    }
+    println("after")
+    return r else { -1 }
+}
+
+fun main() {
+    println(f(0))                          // prints: after | 10
+    println(f(1))                          // prints: after | 2
+}
+```
+
+### errors-of-catching-are-not-converted-further
+
+Section: [9.4.1](../09-error-handling.md#941-the-function-catching), rule 5, and [9.1.2](../09-error-handling.md#912-postfix-), rule 5.
+
+```java
+// file: p/Files.java
+package p;
+
+import java.io.FileNotFoundException;
+import java.io.IOException;
+
+public class Files {
+    // fails with a FileNotFoundException for "", and with an IOException for a long name
+    public static long size(String name) throws IOException {
+        if (name.isEmpty()) throw new FileNotFoundException("no name");
+        if (name.length() > 3) throw new IOException("too long");
+        return name.length();
+    }
+}
+```
+
+```kotlin
+import java.io.IOException
+import p.Files
+
+fun f(name: String): Result<Int, String> {
+    val a = catching<IOException> { Files.size(name) }?    // error: an IOException is not a String
+    val b = catching<IOException> { Files.size(name) } else { return Err("no size") }      // OK
+    return Ok(b)
+}
+fun g(name: String): Result<Int, Exception> = Ok(catching<IOException> { Files.size(name) }? + 1)  // OK
+```
+
+### the-result-of-catching-is-used
+
+Section: [9.4.1](../09-error-handling.md#941-the-function-catching), and [6.3.2](../06-statements.md#632-unused-results).
+
+```java
+// file: p/Files.java
+package p;
+
+import java.io.FileNotFoundException;
+import java.io.IOException;
+
+public class Files {
+    // fails with a FileNotFoundException for "", and with an IOException for a long name
+    public static long size(String name) throws IOException {
+        if (name.isEmpty()) throw new FileNotFoundException("no name");
+        if (name.length() > 3) throw new IOException("too long");
+        return name.length();
+    }
+}
+```
+
+```kotlin
+import java.io.IOException
+import p.Files
+
+fun f(name: String) {
+    catching<IOException> { Files.size(name) }     // error: the error would be ignored
+    catching<IOException> { Files.size(name) } else { }    // OK
+}
+```
+
+### panics-after-the-call-of-catching
+
+Section: [9.4.1](../09-error-handling.md#941-the-function-catching), rule 6.
+
+```java
+// file: p/Panics.java
+package p;
+
+import java.util.function.Supplier;
+
+public class Panics {
+    // calls f, and prints its value or the exception, with the suppressed ones
+    public static void show(Supplier<Object> f) {
+        try {
+            System.out.println(f.get());
+        } catch (Throwable e) {
+            StringBuilder s = new StringBuilder(text(e));
+            for (Throwable x : e.getSuppressed()) s.append(" + ").append(text(x));
+            System.out.println(s);
+        }
+    }
+    static String text(Throwable e) { return e.getClass().getSimpleName() + ": " + e.getMessage(); }
+    public static Throwable caught(Supplier<Object> f) {
+        try {
+            f.get();
+            return null;
+        } catch (Throwable e) {
+            return e;
+        }
+    }
+}
+```
+
+```java
+// file: p/Files.java
+package p;
+
+import java.io.FileNotFoundException;
+import java.io.IOException;
+
+public class Files {
+    // fails with a FileNotFoundException for "", and with an IOException for a long name
+    public static long size(String name) throws IOException {
+        if (name.isEmpty()) throw new FileNotFoundException("no name");
+        if (name.length() > 3) throw new IOException("too long");
+        return name.length();
+    }
+}
+```
+
+```kotlin
+import java.io.IOException
+import p.Files
+import p.Panics
+
+fun main() {
+    val r = catching<IOException> {
+        val later = { Files.size("long") }
+        later
+    }
+    println(r is Ok)                       // prints: true
+    val f = r else { return }
+    Panics.show { f() }                    // prints: IOException: too long
+}
+```
+
+### catching-and-use
+
+Section: [9.4.1](../09-error-handling.md#941-the-function-catching), rule 3, and [9.3](../09-error-handling.md#93-cleaning-up-with-use). The resource is closed before the result is made, and an exception of `close()` is converted too.
+
+```kotlin
+import java.io.IOException
+
+class Res(val fails: Boolean) : AutoCloseable {
+    override fun close() {
+        println("close")
+        if fails { panic(IOException("close failed")) }
+    }
+}
+fun show(r: Result<Int, IOException>) {
+    when r {
+        is Ok -> println(r.value)
+        is Err -> println("${r.error.message}, ${r.error.suppressed!!.size} more")
+    }
+}
+
+fun main() {
+    show(catching<IOException> { Res(false).use { 1 } })   // prints: close | 1
+    show(catching<IOException> { Res(false).use { panic(IOException("block")) } }) // prints: close | block, 0 more
+    show(catching<IOException> { Res(true).use { 1 } })    // prints: close | close failed, 0 more
+    show(catching<IOException> { Res(true).use { panic(IOException("block")) } })  // prints: close | block, 1 more
+}
+```
+
+### exceptions-of-an-initializer-in-catching
+
+Section: [9.4.1](../09-error-handling.md#941-the-function-catching), rule 3, and [9.2.3](../09-error-handling.md#923-panics-of-the-language). The initialization replaces the exception, so it is no longer an `IOException`.
+
+```java
+// file: p/Panics.java
+package p;
+
+import java.util.function.Supplier;
+
+public class Panics {
+    // calls f, and prints its value or the exception, with the suppressed ones
+    public static void show(Supplier<Object> f) {
+        try {
+            System.out.println(f.get());
+        } catch (Throwable e) {
+            StringBuilder s = new StringBuilder(text(e));
+            for (Throwable x : e.getSuppressed()) s.append(" + ").append(text(x));
+            System.out.println(s);
+        }
+    }
+    static String text(Throwable e) { return e.getClass().getSimpleName() + ": " + e.getMessage(); }
+    public static Throwable caught(Supplier<Object> f) {
+        try {
+            f.get();
+            return null;
+        } catch (Throwable e) {
+            return e;
+        }
+    }
+}
+```
+
+```java
+// file: p/Files.java
+package p;
+
+import java.io.FileNotFoundException;
+import java.io.IOException;
+
+public class Files {
+    // fails with a FileNotFoundException for "", and with an IOException for a long name
+    public static long size(String name) throws IOException {
+        if (name.isEmpty()) throw new FileNotFoundException("no name");
+        if (name.length() > 3) throw new IOException("too long");
+        return name.length();
+    }
+}
+```
+
+```kotlin
+import java.io.IOException
+import p.Files
+import p.Panics
+
+enum class Size(val n: Int) { LONG(Files.size("long")) }
+
+fun main() {
+    Panics.show { catching<IOException> { Size.LONG.n } }  // prints: ExceptionInInitializerError: null
+}
+```
+
+### a-reference-to-catching
+
+Section: [9.4.1](../09-error-handling.md#941-the-function-catching), and [7.5.6](../07-declarations.md#756-inline-functions), rule 5.
+
+```kotlin
+import java.io.IOException
+
+val f: (() -> Int) -> Result<Int, IOException> = ::catching        // error: E is reified
+```
+
+### checked-exceptions-are-not-errors
+
+Section: [9.4.2](../09-error-handling.md#942-checked-exceptions). Uses that are not handled cause warnings, but the program is accepted. The exception is a panic.
+
+```java
+// file: p/Panics.java
+package p;
+
+import java.util.function.Supplier;
+
+public class Panics {
+    // calls f, and prints its value or the exception, with the suppressed ones
+    public static void show(Supplier<Object> f) {
+        try {
+            System.out.println(f.get());
+        } catch (Throwable e) {
+            StringBuilder s = new StringBuilder(text(e));
+            for (Throwable x : e.getSuppressed()) s.append(" + ").append(text(x));
+            System.out.println(s);
+        }
+    }
+    static String text(Throwable e) { return e.getClass().getSimpleName() + ": " + e.getMessage(); }
+    public static Throwable caught(Supplier<Object> f) {
+        try {
+            f.get();
+            return null;
+        } catch (Throwable e) {
+            return e;
+        }
+    }
+}
+```
+
+```java
+// file: p/Files.java
+package p;
+
+import java.io.FileNotFoundException;
+import java.io.IOException;
+
+public class Files {
+    // fails with a FileNotFoundException for "", and with an IOException for a long name
+    public static long size(String name) throws IOException {
+        if (name.isEmpty()) throw new FileNotFoundException("no name");
+        if (name.length() > 3) throw new IOException("too long");
+        return name.length();
+    }
+}
+```
+
+```java
+// file: p/Source.java
+package p;
+
+import java.io.IOException;
+
+public class Source {
+    public Source() throws IOException {
+        throw new IOException("no source");
+    }
+}
+```
+
+```kotlin
+import java.util.concurrent.Callable
+import p.Files
+import p.Panics
+import p.Source
+
+class Broken : Source()                    // the constructor of Source declares an IOException
+fun size(name: String): Int = Files.size(name)
+val sizes = listOf("a", "ab").map(Files::size)
+
+fun main() {
+    println(sizes.size)                    // prints: 2
+    Panics.show { size("long") }           // prints: IOException: too long
+    Panics.show { Broken() }               // prints: IOException: no source
+    val task = Callable<Int> { Files.size("ab") }
+    println(task.call())                   // prints: 2
+}
+```
+
 ## Rules covered
 
 | Rule | Cases |
@@ -2160,3 +2803,18 @@ fun f(r: java.io.StringReader, n: Int): Int {
 | 9.3 rule 2: an `Err` as the value | `propagation-out-of-use`, `use-with-an-unused-result` |
 | 9.3 rule 3: `System.exit` in the block | `exit-in-the-block-of-use` |
 | 9.3 rule 3: a block that never ends, and daemon threads | not checked: the case would not end, or would depend on timing |
+| 9.4.1 rule 1: the type arguments | `type-arguments-of-catching`, `type-arguments-of-other-functions` |
+| 9.4.1 rule 1: inferring the success type | `the-success-type-of-catching`, `catching-converts-an-exception` |
+| 9.4.1 rule 1: arguments that are not lambda literals | `the-success-type-of-catching` |
+| 9.4.1 rule 2: the block completes normally, or by `return@catching` | `catching-converts-an-exception`, `return-from-the-block-of-catching` |
+| 9.4.1 rule 3: exceptions that are converted | `catching-converts-an-exception`, `catching-and-use` |
+| 9.4.1 rule 3: exceptions that are not converted | `other-exceptions-are-not-converted`, `exceptions-of-an-initializer-in-catching` |
+| 9.4.1 rule 4: panics | `catching-panics` |
+| 9.4.1 rule 4: a reified type parameter, and `Nothing` | `the-success-type-of-catching`, `type-arguments-of-catching` |
+| 9.4.1 rule 5: jumps, and an `Err` as the value | `jumps-out-of-catching`, `errors-of-catching-are-not-converted-further` |
+| 9.4.1 rule 6: function values | `panics-after-the-call-of-catching` |
+| 7.5.6 rule 5: a reference to `catching` | `a-reference-to-catching` |
+| 6.3.2: the result of `catching` is unused | `the-result-of-catching-is-used` |
+| 9.4.2: a use that is not handled is permitted | `checked-exceptions-are-not-errors` |
+| 9.4.2: an implementation MUST warn, with rules 1 to 6 on where | not checked: a warning |
+| 9.4.2: the text of the warning, `@Suppress`, and a setting | not checked: they depend on the implementation |

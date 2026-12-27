@@ -1663,6 +1663,50 @@ fun main() {
 }
 ```
 
+### inference-of-a-lambda-with-an-expected-type
+
+Section: [5.6](../05-expressions.md#56-type-argument-inference), step 3. The expected type of the call is that of the value of the lambda.
+
+```kotlin
+fun small(): Int32 = 5
+fun count(): Int {
+    println("count")
+    return 1
+}
+fun <T> twice(f: () -> T): List<T> = listOf(f(), f())
+
+fun main() {
+    val a: Int = run { small() }       // the value is widened
+    val b: List<Int> = twice { small() }       // T = Int
+    val c: List<Int32> = twice { 7 }   // the literal is an Int32
+    val d: List<Unit> = twice { count() }      // prints: count | count
+    val e: List<List<String>> = twice { listOf() }
+    val f: List<Int> = twice {
+        if a > 5 { return@twice 1 }
+        small()
+    }
+    val g: List<Any> = twice { if a > 5 { count() } }
+    println(a + b[0] + c[0] + f[0])    // prints: 22
+    println(d[0] == Unit)              // prints: true
+    println(e[0].size)                 // prints: 0
+    println(g[0] == Unit)              // prints: true
+}
+```
+
+### inference-of-a-lambda-that-does-not-fit-the-expected-type
+
+Section: [5.6](../05-expressions.md#56-type-argument-inference), step 3. Kotlin accepts the second line with a warning.
+
+```kotlin
+fun <T> twice(f: () -> T): List<T> = listOf(f(), f())
+
+fun f() {
+    val a: List<Int> = twice { "a" }   // error: a String is not an Int
+    val b: List<Unit> = twice { 5 }    // error: 5 is not permitted as a statement
+    val c: List<Int32> = twice { 3_000_000_000 }       // error: it does not fit
+}
+```
+
 ### inference-for-lambdas
 
 Section: [5.6](../05-expressions.md#56-type-argument-inference), step 3.
