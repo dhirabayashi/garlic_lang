@@ -186,7 +186,7 @@ Together, these rules ensure that code that handles `Array<T>` for an unknown `T
 
 If `T` is not possibly primitive, these rules do not apply.
 
-In these rules, `Array<T>` includes the projections `Array<out T>` and `Array<in T>`, and `Array<T & Any>`, which arises from Java declarations ([8.1.3](08-java-interop.md#813-nullness)), but not `Array<T?>`, whose elements are always references. It occurs in a type if it is that type, or is contained in it at any depth, as in `List<Array<T>>` or `(Array<T>) -> Unit`. A `vararg` parameter declared with type `T` has type `Array<T>` ([3.4.5](#345-vararg-parameters)).
+In these rules, `Array<T>` includes the projections `Array<out T>` and `Array<in T>`, and `Array<T & Any>`, which arises from Java declarations ([8.1.3](08-java-interop.md#813-nullness)), but not `Array<T?>`, whose elements are always references. For `Array<T & Any>`, the rules also apply when the nullable form of a primitive type is substituted for `T`: with `T` = `Int?`, `T & Any` is `Int`, but the array that Java code returns is a `Long[]`, not a `long[]`. `Array<T>` occurs in a type if it is that type, or is contained in it at any depth, as in `List<Array<T>>` or `(Array<T>) -> Unit`. A `vararg` parameter declared with type `T` has type `Array<T>` ([3.4.5](#345-vararg-parameters)).
 
 ```kotlin
 inline fun <T> Array<T>.swap(i: Int, j: Int) { ... }
@@ -221,6 +221,8 @@ For a reference type with a zero value other than `null`, such as `String` and `
 ### 3.4.5 Vararg parameters
 
 A parameter `vararg xs: T` has type `Array<T>` inside the function. The rules of [3.4.3](#343-arrays-and-type-parameters) apply to it, so a generic function such as `listOf` must be `inline`, or be provided in versions for each primitive type, in order to accept primitive arguments.
+
+**[Open]** If the element type of the new array contains a type parameter of the calling function that is not `reified`, and the parameter would be needed to choose the JVM array type ([3.4.4](#344-creation)), the new array can have a more general JVM type than its Garlic type requires, for example `Object[]` instead of `String[]` when `String` is substituted for that type parameter. Such a call is permitted: `listOf(x)` can be written in any generic function. How the array is kept from being used as an `Array<String>` afterwards, for example by the called function returning it, is not yet decided.
 
 ## 3.5 Class and interface types
 
