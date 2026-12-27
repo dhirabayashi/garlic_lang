@@ -393,7 +393,7 @@ i in 0 ..< n       // i in (0 ..< n)
 
 ### 2.6.5 The `else` clause
 
-`Expression ElseClause` evaluates the expression, which must have a `Result` type, and evaluates the block only if the result is a failure. Its meaning, including the implicit `it` parameter, is specified in chapter 9.
+`Expression ElseClause` evaluates the expression, which must have a `Result` type, and evaluates the block only if the result is a failure. Its meaning, including that of `it` in the block, is specified in [9.1.4](09-error-handling.md#914-the-else-clause).
 
 Rules:
 

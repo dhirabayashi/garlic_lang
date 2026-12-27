@@ -262,12 +262,12 @@ Rules:
 1. Because of variance, `Ok<T>` is a subtype of `Result<T, E>` for every `E`, and `Err<E>` is a subtype of `Result<T, E>` for every `T`.
 2. `Ok` and `Err` are the only direct subtypes of `Result`, so a `when` with entries for both is exhaustive.
 3. `T` and `E` can be any types, including nullable types. `Result<String?, E>` distinguishes a success with the value `null` from a failure.
-4. `Result<T, E>?` is permitted as a type, but the operators `?` and `?.` cannot be applied to it (chapter 9).
+4. `Result<T, E>?` is permitted as a type, but the operators `?` and `?.` cannot be applied to it ([9.1](09-error-handling.md#91-operators-on-result)).
 5. A *`Result` type* is a non-null type other than `Nothing` that is a subtype of `Result<T, E>` for some `T` and `E`, such as `Result<Int, String>`, `Ok<Int>`, and a type parameter bounded by a `Result` type. The rules for `Result` in this specification apply to all of them.
 
 The representation of `Result` is unspecified. An implementation MAY avoid creating an object if this cannot be observed.
 
-`Result` is unrelated to Kotlin's `kotlin.Result`. The operators on `Result` are specified in chapter 9.
+`Result` is unrelated to Kotlin's `kotlin.Result`. The operators on `Result` are specified in [9.1](09-error-handling.md#91-operators-on-result).
 
 ## 3.8 Type parameters and generics
 

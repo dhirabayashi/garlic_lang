@@ -145,7 +145,7 @@ An expression statement MUST be one of the following. Otherwise it is a compile-
 1. a call `f(...)`, `e.f(...)`, or `e?.f(...)`, including a constructor call, a call of a function value, and an infix call. The functions that chapter [4](04-conversions.md) defines for the numeric types, `Char`, and `Boolean`, such as `and`, `shl`, `inv()`, and `toInt32()`, are not permitted, whether they are called as infix functions or with `.`
 2. `++` or `--`, as a prefix or postfix operator
 3. an `if` or `when`. The last expressions of its branches are then expression statements themselves
-4. `e?`, and `e else { ... }` (chapter 9). The last expression of the block of the `else` clause is then an expression statement as well
+4. `e?`, and `e else { ... }` ([9.1](09-error-handling.md#91-operators-on-result)). The last expression of the block of the `else` clause is then an expression statement as well
 5. `a ?: b`, if `b` is itself permitted as an expression statement, as in `user ?: return`
 6. a jump expression ([5.13](05-expressions.md#513-jump-expressions)), and the expression `Unit`
 7. a permitted expression in parentheses

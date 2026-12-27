@@ -263,7 +263,7 @@ Bitwise and shift operations are written with infix functions (`and`, `or`, `xor
 
 `?` is used both as the nullable-type marker (`String?`) and as the postfix error-propagation operator (`readFile(path)?`).
 
-By longest match, `?.` and `?:` are always single tokens. Therefore `x?.y` is a safe call or a propagation followed by member access (chapter 5), never `x?` followed by `.y`. To apply postfix `?` and then use `?:`, write parentheses: `(x?) ?: y`.
+By longest match, `?.` and `?:` are always single tokens. Therefore `x?.y` is a safe call or a propagation followed by member access (chapter 5), never `x?` followed by `.y`. To apply postfix `?` and then use `?:`, write parentheses: `(x?) ?: y`. The same applies before `..` and `..<`: `x?..y` begins with `?.`, and is a syntax error. Write `x? .. y`.
 
 ### 1.7.3 Labels and annotations
 

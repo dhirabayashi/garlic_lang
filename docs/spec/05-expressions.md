@@ -8,7 +8,7 @@ The following related topics are specified elsewhere: literals and operators of 
 
 ### 5.1.1 Order of evaluation
 
-Evaluating an expression either *completes normally* with a value, or *completes abruptly* because of a jump (`return`, `break`, `continue`), a propagated error (chapter 9), or a panic. If a part of an expression completes abruptly, the remaining parts are not evaluated.
+Evaluating an expression either *completes normally* with a value, or *completes abruptly* because of a jump (`return`, `break`, `continue`), a propagated error ([9.1.2](09-error-handling.md#912-postfix-)), or a panic. If a part of an expression completes abruptly, the remaining parts are not evaluated.
 
 The parts of an expression are evaluated from left to right, in the order in which they are written, and each is evaluated once, unless this specification says otherwise:
 
@@ -20,7 +20,7 @@ An implementation MAY evaluate in a different order, or omit an evaluation, only
 
 ### 5.1.2 The value of a block
 
-The value of a block that is a branch of an `if`, an entry of a `when`, or the body of a lambda literal is determined by its last statement:
+The value of a block that is a branch of an `if`, an entry of a `when`, the block of an `else` clause ([9.1.4](09-error-handling.md#914-the-else-clause)), or the body of a lambda literal is determined by its last statement:
 
 - If the last statement is an expression, the block has the value and the type of that expression.
 - Otherwise, including if the block is empty or ends with a declaration, an assignment, or a loop, the value is `Unit`, and so is the type.
@@ -46,7 +46,7 @@ The *expected type* of an expression is determined by its context:
 | left operand of `?:` | `T?`, if that of the whole expression is `T`, subject to [5.4.4](#544-) |
 | right operand of `?:` | that of the whole expression |
 
-In all other contexts, including the operands of other operators, such as `!`, and the receiver of a call, there is no expected type.
+In all other contexts, including the operands of other operators, such as `!`, and the receiver of a call, there is no expected type. For the operand of postfix `?` and of an `else` clause, there are only constraints for the inference of type arguments ([9.1.2](09-error-handling.md#912-postfix-), [9.1.4](09-error-handling.md#914-the-else-clause)).
 
 If there is an expected type `T`, the type of the expression MUST be a subtype of `T`, or the expression MUST be convertible to `T` by widening ([4.3](04-conversions.md#43-implicit-conversions)) or by SAM conversion ([5.14.4](#5144-sam-conversion)). Otherwise it is a compile-time error. An expression for which this holds is *assignable* to `T`.
 
@@ -100,9 +100,9 @@ The term `Result` type is defined in [3.7](03-types.md#37-result). It includes `
 The meaning of `e?.m` and `e?.m(...)` depends on the static type `S` of `e`, after smart casts:
 
 1. If `S` is a nullable type whose non-null part is not a `Result` type, it is a *safe call*. `e` is evaluated once. If it is `null`, the value of the whole expression is `null`, and the arguments are not evaluated. Otherwise the result is that of `.m` applied to the non-null value. If the type of the member access is `R`, the type of the safe call is `R?`.
-2. If `S` is a `Result` type, it is the same as `(e?).m` or `(e?).m(...)`: an error is propagated from the function, and the member is accessed on the success value (chapter 9). The type is that of the member access, and `null` is not involved.
-3. If `S` is a nullable type whose non-null part is a `Result` type, it is a compile-time error.
-4. If `S` is a type parameter that is not a non-null type, rule 1 applies.
+2. If `S` is a `Result` type, it is the same as `(e?).m` or `(e?).m(...)`: an error is propagated from the function, and the member is accessed on the success value ([9.1.2](09-error-handling.md#912-postfix-)). The type is that of the member access, and `null` is not involved.
+3. If `S` is a nullable type whose non-null part is a `Result` type, or a type parameter with such a type as a bound, it is a compile-time error.
+4. If `S` is any other type parameter that is not a non-null type, rule 1 applies.
 5. If `S` is any other non-null type, `?.` means the same as `.`, and the type is `R`. An implementation SHOULD warn.
 
 In a chain, each `?.` is evaluated separately, as in Kotlin. If `a?.b` is `null`, then in `a?.b.c` the access to `.c` is not skipped. It is therefore a compile-time error unless `c` accepts a nullable receiver. Write `a?.b?.c`.
@@ -133,7 +133,7 @@ val m = x ?: 0           // Int
 val n: Int = x ?: 0      // OK: the value of x is widened if it is not null
 ```
 
-If the type of `a` is non-null, `b` is evaluated only if the value is `null` in spite of its type ([8.4.9](08-java-interop.md#849-null-checks-of-arguments)), and an implementation SHOULD warn. If it is a `Result` type, the warning SHOULD suggest the `else` clause (chapter 9).
+If the type of `a` is non-null, `b` is evaluated only if the value is `null` in spite of its type ([8.4.9](08-java-interop.md#849-null-checks-of-arguments)), and an implementation SHOULD warn. If it is a `Result` type, the warning SHOULD suggest the `else` clause ([9.1.4](09-error-handling.md#914-the-else-clause)).
 
 ### 5.4.5 Index expressions
 
@@ -486,11 +486,12 @@ fun process(q: Result<Config, ConfigError>?) {
 
 ### 5.10.4 Facts from other constructs
 
-1. After `x!!` and `x as T` complete normally, `x` is not `null` or belongs to `T`, respectively.
+1. After `x!!` and `x as T` complete normally, `x` is not `null` or belongs to `T`, respectively. After `x?` completes normally, including in `x?.m`, where `x` has a `Result` type, `x` belongs to `Ok<T>`, where `T` is its success type.
 2. An assignment to a local variable ends all earlier facts about it. After an initialization or assignment of a local variable with an expression of a non-null type, the variable is not `null`: after `var s: String? = "a"`, `s` is a `String`. This gives no other fact. After `val x: Any = 1`, the static type of `x` is still `Any`, because that is the type that was written. To use the more specific type, omit the declared type.
 3. In the branches of an `if`, in the body of a `while`, and in the entries of a `when`, the facts of the conditions hold. In a `when`, the facts that the earlier entries without a guard did not match also hold.
 4. After a `while` loop without a `break` that ends it, the facts of its condition when false hold.
 5. In `x ?: e`, `x` is not `null` on the path on which its value is the result, and is `null` on the path on which `e` is evaluated, as in Kotlin. By [5.10.5](#5105-flow-of-control), after `x ?: return`, `x` is not `null`.
+6. In `x else { ... }`, `x` belongs to `Err<E>` in the block, where `E` is its error type, and to `Ok<T>`, where `T` is its success type, on the path on which the block is not evaluated. After `x else { return }`, `x` is therefore an `Ok<T>`.
 
 ### 5.10.5 Flow of control
 
@@ -516,7 +517,7 @@ If the `if` is the last expression of the body of a lambda, the following except
 - If the return type that is expected of the lambda is `Unit`, the `if` is used as a statement.
 - If no return type is expected, because it is to be inferred from the body, and the `if`, or an `if` in its `else if` chain, has no `else` branch, it is also used as a statement, and the value of the block that it ends is `Unit`.
 
-If the last expression of the body is an `if` or `when` with several branches, the same rules apply to an `if` that is the last expression of one of these branches, and so on for further nesting.
+If the last expression of the body is an `if` or `when` with several branches, or has an `else` clause ([9.1.4](09-error-handling.md#914-the-else-clause)), the same rules apply to an `if` that is the last expression of one of these branches or of the block of the clause, and so on for further nesting.
 
 ```kotlin
 run { if c { f() } }                  // OK: R = Unit
@@ -580,12 +581,16 @@ The type of `return`, `break`, and `continue` is `Nothing`.
 
 Which function is left is determined as follows:
 
-1. `return` without a label leaves the innermost enclosing function declared with `fun`, including anonymous functions. If there is none, it is a compile-time error.
+1. `return` without a label leaves the innermost enclosing function whose body contains it. A function is here one that is declared with `fun`, including an anonymous function, a getter, a setter, or a secondary constructor. The return type of a setter and of a secondary constructor is `Unit`. If there is no such function, for example in an `init` block or in the initializer of a top-level property, it is a compile-time error.
 2. `return@L` leaves the lambda with the label `L`, or the enclosing function with the name `L`. A lambda that is an argument of a call of `f`, and has no label of its own, has the label `f`. If several enclosing functions have the label, the innermost one is left.
 3. A `return` can leave a lambda that is not its target only if that lambda is passed directly to a parameter of an `inline` function that is called in place. If it would leave several nested lambdas, this applies to each of them. Otherwise it is a compile-time error.
-4. A `return` MUST NOT leave a function declared with `fun`, or a class body, that is not its target. For example, a local function cannot return from the function that contains it.
+4. A `return` MUST NOT leave a function declared with `fun`, or a class body, that is not its target. For example, a local function cannot return from the function that contains it, and neither can the initializer of a property or an argument for the superclass of a local class.
+5. The default value of a parameter, and the arguments of `this(...)` and `super(...)` of a secondary constructor, do not belong to the body of any function. A `return` MUST NOT leave them.
+6. If the return type of a function is inferred from its expression body, a `return` or postfix `?` that leaves this function is a compile-time error.
 
-`break` and `continue` refer to the innermost enclosing loop, or to the loop with the given label. Their effect is specified in chapter 6. If the jump would leave a lambda, a function, or a class body, rules 3 and 4 apply accordingly.
+`break` and `continue` refer to the innermost enclosing loop, or to the loop with the given label. Their effect is specified in chapter 6. If the jump would leave a lambda, a function, a class body, or a default value, rules 3, 4, and 5 apply accordingly.
+
+**[Open]** Whether `return` and postfix `?` are permitted in the body of a `test` declaration ([2.4.5](02-syntax.md#245-test-declarations)) is not yet decided.
 
 ```kotlin
 fun firstNegative(xs: List<Int>): Int {
@@ -610,7 +615,7 @@ The type of a lambda literal is a function type. If its expected type is a funct
 
 If there is no such expected type, every parameter MUST have a type, and a lambda without a parameter list has no parameters.
 
-`it` refers to the innermost lambda with an implicit parameter. An implementation SHOULD warn if an `it` that is used hides another one.
+`it` refers to the innermost lambda with an implicit parameter, or to the error of an `else` clause ([9.1.4](09-error-handling.md#914-the-else-clause)) if that is further inside. An implementation SHOULD warn if an `it` that is used hides another one.
 
 ### 5.14.2 The body
 
@@ -621,7 +626,7 @@ The value of a lambda is the value of its body ([5.1.2](#512-the-value-of-a-bloc
 
 An expression whose value is discarded in this way is an expression statement, and MUST be permitted as one ([6.3](06-statements.md#63-expression-statements)). In particular, its type MUST NOT be a `Result` type.
 
-The use of postfix `?` in a lambda is specified in chapter 9.
+Postfix `?` in a lambda has the same target as `return` without a label ([9.1.2](09-error-handling.md#912-postfix-)).
 
 ### 5.14.3 Captured variables
 
@@ -688,4 +693,5 @@ There is no equivalent of Kotlin's `KClass`.
 | `===` on numbers | deprecated, or a warning | compile-time error |
 | callable references adapted to the expected type | yes | no |
 | `T::class` | `KClass<T>` | `java.lang.Class<T>` |
+| `return` inside a lambda in the expression body of a function without a declared return type, as in `fun f() = run { return 1 }` | permitted if the type can be inferred from other values | compile-time error |
 | suffix after an unparenthesized `if` or `when` | permitted | compile-time error ([2.6.7](02-syntax.md#267-primary-expressions)) |

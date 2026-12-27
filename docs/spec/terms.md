@@ -38,6 +38,7 @@ This list names the section that defines each term of the specification. A term 
 | effective visibility | [7.3](07-declarations.md#73-visibility) |  |
 | entries | [7.10](07-declarations.md#710-enum-classes) | of an enum class |
 | erased type | [3.11](03-types.md#311-erasure-and-runtime-types) |  |
+| error type | [9.1.1](09-error-handling.md#911-success-type-and-error-type) | of a `Result` type |
 | exhaustive | [5.12.2](05-expressions.md#5122-exhaustiveness) |  |
 | expected type | [5.1.3](05-expressions.md#513-expected-types) |  |
 | expose | [7.3](07-declarations.md#73-visibility) |  |
@@ -101,6 +102,7 @@ This list names the section that defines each term of the specification. A term 
 | setter | [7.6.1](07-declarations.md#761-backing-fields-and-accessors) |  |
 | smart cast | [5.10.1](05-expressions.md#5101-principle) |  |
 | stable | [5.10.2](05-expressions.md#5102-stable-values) | an expression to which smart casts apply |
+| success type | [9.1.1](09-error-handling.md#911-success-type-and-error-type) | of a `Result` type |
 | superclass | [7.7.4](07-declarations.md#774-supertypes) |  |
 | synthetic property | [8.2.4](08-java-interop.md#824-getters-and-setters) |  |
 | target | [6.5.3](06-statements.md#653-break-and-continue) | of `break` and `continue`. The target of an assignment ([6.4.1](06-statements.md#641-targets)) is the left side |
