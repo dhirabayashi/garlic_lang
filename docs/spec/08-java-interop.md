@@ -4,7 +4,7 @@ This chapter specifies how Garlic sees Java declarations, and how Java sees Garl
 
 The following related topics are specified elsewhere: the built-in types and their JVM types (chapter [3](03-types.md)), SAM conversion ([5.14.4](05-expressions.md#5144-sam-conversion)), imports and the default import of `java.lang` ([7.2](07-declarations.md#72-scope-and-name-resolution)), and the conversion of Java exceptions (chapter 9).
 
-This chapter is being written. Only 8.1 and 8.2 are written so far. Inheriting from Java classes, and how Java sees Garlic declarations, are to be specified in 8.3 and 8.4.
+This chapter is being written. Only 8.1 to 8.3 are written so far. How Java sees Garlic declarations is to be specified in 8.4.
 
 ## 8.1 Java types in Garlic
 
@@ -40,6 +40,8 @@ Rules:
 5. If the type parameter of the mapped type is declared `in` in Garlic, as that of `Comparable` is ([3.2.8](03-types.md#328-supertypes-of-the-built-in-types)), a wildcard `? extends U` for it is mapped to `*`, because `out V` would contradict the declared variance ([3.8.3](03-types.md#383-projections)). Likewise, `? super U` for a type parameter declared `out` is mapped to `*`.
 6. A Java type parameter with the bounds `A & B` has the mapped bounds `A` and `B` ([3.8.1](03-types.md#381-type-parameters-and-bounds)). A type parameter without a bound has the bound `java.lang.Object`, which is mapped to `Any`.
 
+7. `String`, `Boolean`, `Char`, the numeric types, and the array types are also subtypes of `java.io.Serializable`, and the array types are subtypes of `java.lang.Cloneable`, as in Kotlin. An `Int` can therefore be passed to a parameter of type `Serializable`. The other interfaces that the JVM classes of these types implement, such as `java.lang.constant.Constable`, are not supertypes in Garlic. The supertypes given by this rule are not candidates for a common supertype ([3.13](03-types.md#313-common-supertype)).
+
 **[Open]** Whether the boxed classes such as `java.lang.Integer` can be written as types in Garlic code, and what they denote there, is not yet decided. The mapped types of Kotlin classes that have no Java counterpart, such as the unsigned types and value classes, and of the inner classes of generic Java classes, such as `G<String>.In<Integer>`, are not yet decided either.
 
 ### 8.1.3 Nullness
@@ -60,6 +62,7 @@ Rule 5 does not apply to the following positions, which are non-null unless rule
 - a type argument `A` for which `A?` would not satisfy the bounds of the corresponding type parameter, after `A?` is substituted for the type parameter in them. `EnumSet.noneOf` returns `java.util.EnumSet<E>?`, because `E?` does not satisfy the bound `Enum<E?>?`: the bound of `E` is `Enum<E>`, and the type argument of `Enum` is invariant. Likewise, a type argument for a type parameter that null-marked code declares with a non-null bound remains non-null
 - the type of an enum constant, and that of a field that is a constant ([8.2.2](#822-fields)), because their values are never `null`
 - the return type of the method `iterator()` of `java.lang.Iterable`, and of the methods that override it, so that a `for` can use them ([6.5.1](06-statements.md#651-for)). The type argument of the returned `java.util.Iterator` follows rule 5
+- the return type of a method that overrides `toString()` of `java.lang.Object`, because `toString()` of `Any` returns a `String`
 
 Otherwise an `ArrayList<String>` would not be a `List<String>`, a Java enum class would not satisfy the bound `Enum<E>`, `String` would not satisfy the bound `Comparable<T>`, and some types, such as `EnumSet<E?>`, would not satisfy their own bounds. The values that are read through the members are still nullable, by the types of the members.
 
@@ -144,7 +147,7 @@ The fields, methods, and constructors of a Java class are its members in Garlic,
 
 1. An instance member is accessed through an expression, and a static member through the name of the class, as in `Math.abs(x)` ([5.4.1](05-expressions.md#541-)). A static member that a class inherits, by the rules of Java, can also be accessed through the name of the inheriting class. The static methods of an interface are not inherited.
 2. A `public` member is visible wherever its class is visible. A `protected` member is visible as specified in [7.3](07-declarations.md#73-visibility), and also in the package of its class. A member without an access modifier is visible in the package of its class, and a `private` member is not visible. The same applies to the classes themselves.
-3. The members that a class inherits from `java.lang.Object` are those of `Any` ([3.2.5](03-types.md#325-any)). `getClass`, `wait`, `notify`, and `notifyAll` cannot be called, and `clone` and `finalize` can be used only if a class declares them itself as members that are visible. For an expression `e` of a non-null type, `e.javaClass` is the same as `e::class` ([5.14.7](05-expressions.md#5147-class-literals)). There is no way to call `wait` and `notify`; use `java.util.concurrent` instead.
+3. The members that a class inherits from `java.lang.Object` are those of `Any` ([3.2.5](03-types.md#325-any)). `getClass`, `wait`, `notify`, and `notifyAll` cannot be called, and `clone` and `finalize` can be used only if a class declares them itself as members that are visible, or as specified in [8.3.4](#834-methods-with-the-same-signature). For an expression `e` of a non-null type, `e.javaClass` is the same as `e::class` ([5.14.7](05-expressions.md#5147-class-literals)). There is no way to call `wait` and `notify`; use `java.util.concurrent` instead.
 4. For a Java class that is mapped to a built-in type ([8.1.2](#812-mapping-of-types)), the instance members are those of the built-in type, as specified in chapter [3](03-types.md) and in the standard library specification. The static members are accessed through the qualified name of the Java class, or through its simple name if [7.2.4](07-declarations.md#724-default-imports) imports it: `java.lang.Integer.bitCount(5)`, `java.lang.String.valueOf(x)`.
 5. A Java enum class is an enum class. It has the members listed in [7.10](07-declarations.md#710-enum-classes), such as `name`, `ordinal`, and `entries`, in place of the Java methods `name()`, `ordinal()`, `values()`, and `valueOf(String)`. Its entries are its enum constants.
 6. A Java `sealed` interface, or a Java class that is both `sealed` and `abstract`, is a sealed type for the exhaustiveness of `when` ([5.12.2](05-expressions.md#5122-exhaustiveness)) and for smart casts. Its direct subtypes are its permitted subclasses. A `sealed` class that is not `abstract` can have instances of its own, and is not such a type.
@@ -189,6 +192,7 @@ The methods that follow the naming conventions of Java for getters and setters c
 6. A setter without a getter gives no property. If several getters give the same name, using the name is a compile-time error.
 7. A synthetic property is a member. If the class has a visible field with the name, the name denotes the field.
 8. A synthetic property is never stable, because each use of it is a call.
+9. A function of a Garlic class that overrides a Java getter or setter ([8.3.2](#832-overriding-java-methods)) is also one. The type of the property is then the return type of the override. Other functions of Garlic classes give no synthetic properties.
 
 ```kotlin
 // Java:
@@ -234,7 +238,7 @@ xs.removeAt(0)             // OK
 A Java method or field can give `null` although its type in Garlic is non-null, because the annotations are not checked in Java, or because a collection contains `null`. Therefore values are checked where they come from Java:
 
 1. If the type of a call of a Java method, or of reading a Java field, is a non-null type after the type arguments have been substituted, and the return type or the type of the field is not a Java primitive type, the value is compared with `null` when the call or the read completes. If it is `null`, the expression panics.
-2. If a parameter of the function type of an interface ([8.2.7](#827-sam-conversion)) has a non-null type that is not a Java primitive type, or if [8.2.7](#827-sam-conversion) permits a lambda literal or an anonymous function to declare a non-null type for it, the argument is compared with `null` when Java code calls the method. If it is `null`, the call panics before the body is executed.
+2. If a parameter of the function type of an interface ([8.2.7](#827-sam-conversion)) has a non-null type that is not a Java primitive type, or if [8.2.7](#827-sam-conversion) permits a lambda literal or an anonymous function to declare a non-null type for it, the argument is compared with `null` when Java code calls the method. If it is `null`, the call panics before the body is executed. The same applies to each parameter with such a type of a function that overrides a Java method ([8.3.2](#832-overriding-java-methods)), except as specified in [8.3.3](#833-overriding-members-of-the-java-collections).
 3. The check applies only to the value itself, and not to the elements of an array or of a collection in it. An element is checked when it is read by a call of a Java method, if rule 1 applies to that call. `java.util.List.get` has no annotations, so its result is nullable and is not checked. If the type of a call is a type parameter that is not known to be non-null, the result is not checked either.
 4. The elements of an array are not checked when they are read. An `Array<String>` that comes from Java can therefore contain `null` in spite of its type. An access to a member through such a value panics.
 
@@ -260,6 +264,93 @@ val byLength2 = java.util.Comparator<String> { a, b ->
 }
 ```
 
+## 8.3 Inheriting from Java classes
+
+The rules of [7.7.4](07-declarations.md#774-supertypes) and [7.7.5](07-declarations.md#775-overriding) apply to Java supertypes too, with the additions in this section.
+
+### 8.3.1 Java supertypes
+
+A Garlic class can have a Java class as its superclass, and Garlic classes and interfaces can have Java interfaces as supertypes.
+
+1. The following MUST NOT be written in a supertype list: a `final` Java class, which includes every Java record, a Java enum class, a Java annotation interface, `java.lang.Enum`, and `java.lang.Record`.
+2. A `sealed` Java class or interface MUST NOT be a direct supertype of a Garlic class or interface, because its permitted subclasses are fixed in its class file. A permitted subclass that is declared `non-sealed` can be one.
+3. The arguments of the superclass, and those of `super(...)`, select a constructor of the Java class that is visible in the subclass, as specified in [8.2.3](#823-methods-and-constructors). A `protected` constructor can be called in these two places. Any other call of it, such as `Base(1)` in the body of a subclass, is a compile-time error outside the package of the Java class.
+4. A class with type parameters MUST NOT be a subclass of `java.lang.Throwable`.
+
+### 8.3.2 Overriding Java methods
+
+An instance method of a Java class is open ([7.7.5](07-declarations.md#775-overriding)) if it is neither `final` nor `private`. Static methods and fields are not open. A method with an implementation in a Java interface, that is, a default method, need not be overridden, and its implementation can be called with `super.m` or `super<I>.m` ([5.2.2](05-expressions.md#522-this-and-super)).
+
+A function that overrides a Java method is declared with `override`. Its types are compared with those that [8.1](#81-java-types-in-garlic) gives to the method, after the type arguments of the supertype have been substituted:
+
+1. **Parameter types.** Each parameter type MUST be the same as that of the method, except that at each position that is `U?` only because of rule 5 of [8.1.3](#813-nullness), it can have `U`, or the non-null part of `U`, instead of `U?`. This applies to the parameter type itself and to the type arguments in it at any depth, but not to the element type of an array or to a position inside it. A parameter with a non-null type is checked when the function is called ([8.2.6](#826-null-checks)). The elements of a collection are not checked.
+2. **Arrays.** Where [8.1.2](#812-mapping-of-types) gives a parameter the type `Array<out S>`, the override can have `Array<S>` instead. Java code can still pass an array whose JVM element type is a subtype of that of `S`, and storing an element of another type in it then fails at run time, as in Java.
+3. **Exact types take precedence.** If the parameter types of a function are exactly those of one Java method, the function does not override another method that it matches only through rules 1 and 2. If a class has both `f(int)` and `f(Integer)`, `override fun f(x: Int32)` overrides only the first, and `override fun f(x: Int32?)` the second.
+4. **Return type.** The return type MUST be a subtype of the return type of the method. For this comparison, the return type of the method can have `U`, or the non-null part of `U`, instead of `U?` at the same positions as in rule 1. A method `List<String> names()` without annotations can therefore be overridden with the return type `java.util.List<String>`.
+5. **Type parameters.** The bounds of the type parameters of a function are compared as in rule 1: `<T extends Comparable<T>>` can be overridden with `<T : Comparable<T>>`.
+6. **Overrides of overrides.** If the method is overridden in a Garlic class or interface, a further override in a subtype of it is compared with that override, by the rules of [7.7.5](07-declarations.md#775-overriding), and not with the Java method. If the first override declares a parameter as `String`, the further one MUST do so too.
+7. **Several supertypes.** If a function overrides methods of several supertypes, these rules apply to each of them. If one supertype gives a parameter the type `String` by an annotation, and another gives `String?` by rule 5 of [8.1.3](#813-nullness), the parameter MUST be a `String`.
+8. **Inherited implementations.** A method that a class inherits from a Java class or interface implements an abstract function of another supertype if a function with the parameter types of the abstract function could override the method by these rules, and if the return type of the method is a subtype of that of the function. If the parameter types match but the return type is not a subtype, for example because it is `String?` and not `String`, the class MUST override the method.
+9. **Visibility.** An override of a method without an access modifier is `protected` if it has no visibility modifier, and can be declared `protected`, `internal`, or `public`. A class that inherits an abstract method that is not visible in it MUST be abstract, because it cannot override the method.
+10. **Getters and operators.** A Java getter or setter is overridden as a function, as in `override fun getName(): String`, and not as a property: a synthetic property is not open. A function that overrides a method that counts as declared with `operator` ([8.2.3](#823-methods-and-constructors)) counts as declared with `operator` too.
+
+```kotlin
+// Java, without annotations:
+//   public class Handler {
+//       public void handle(String name, List<String> xs) { ... }
+//       public List<String> names() { ... }
+//   }
+class MyHandler : Handler() {
+    override fun handle(name: String, xs: java.util.List<String>) {    // name and xs are checked
+        println(name.length)
+        println(xs.get(0)?.length)     // get returns a String?
+    }
+    override fun names(): java.util.List<String> = java.util.ArrayList<String>()
+}
+class OtherHandler : Handler() {
+    override fun handle(name: String?, xs: java.util.List<String?>?) { }    // OK
+}
+```
+
+### 8.3.3 Overriding members of the Java collections
+
+A class can implement or extend the collection types of `java.util`. The methods in the table of [8.2.5](#825-members-of-the-java-collections) are overridden with the parameter types given there, and `remove(int)` of `java.util.List` with the name `removeAt`: in a class with the supertype `java.util.List<String>`, these are `override fun contains(o: String): Boolean` and `override fun removeAt(index: Int32): String`.
+
+Java code can call these methods with any object. If an argument is not a value of the erased type ([3.11](03-types.md#311-erasure-and-runtime-types)) of the parameter in the override, the body is not executed, and the call has the following result, as in Kotlin:
+
+| Method | Result |
+| --- | --- |
+| `contains(E)`, `remove(E)` of a collection, `containsKey(K)`, `containsValue(V)`, `remove(K, V)` | `false` |
+| `indexOf(E)`, `lastIndexOf(E)` | -1 |
+| `get(K)`, `remove(K)` of a map | `null` |
+| `getOrDefault(K, V)` | the second argument. Only the first argument is tested |
+
+1. This applies to `null` too, if the parameter has a non-null type: the call has the result in the table, and does not panic.
+2. If the type of the parameter is a type parameter, its erased type is that of its bound, so that a class with the supertype `java.util.List<E>` receives every object for an unbounded `E`.
+3. The elements of the argument of `containsAll`, `removeAll`, and `retainAll` are not tested.
+
+```kotlin
+class Words : java.util.AbstractList<String>() {
+    override fun size(): Int32 = 1
+    override fun get(index: Int32): String = "a"
+    override fun contains(o: String): Boolean = o.equals("a")
+}
+// In Java, new Words().contains(1) is false.
+```
+
+### 8.3.4 Methods with the same signature
+
+1. If a function or an accessor of a property in a Garlic class or interface is compiled to a JVM method with the same name and the same erased parameter types as a method that the class inherits from a Java class or interface, including a static method but not a method that is not visible, it MUST override that method by the rules above. Otherwise it is a compile-time error. This applies to the methods of `java.lang.Object` as well: a class cannot declare `fun wait()`, `fun wait(n: Int)`, or `fun notify()`.
+2. Rule 1 does not apply to the methods `finalize()` and `clone()` of `java.lang.Object`. A function `finalize()` without a return value that is not `private` is declared without `override`, and is called by the JVM as in Java. An implementation SHOULD warn about it, because finalization is deprecated.
+3. A class or interface with the supertype `java.lang.Cloneable` has the member `protected open fun clone(): Any`, unless a Java supertype declares a `clone()` that is visible. `super.clone()` calls the method of `java.lang.Object`, which makes a shallow copy.
+4. A property can have the same name as a visible Java field that the class inherits. It does not override the field, but hides it: in the class and its subclasses, the name denotes the property. An implementation SHOULD warn. A Java field does not implement an abstract property.
+
+```kotlin
+class Buffer(var size: Int) : Cloneable {
+    public override fun clone(): Buffer = super.clone() as Buffer
+}
+```
+
 ## 8.5 Differences from Kotlin (informative)
 
 | Topic | Kotlin | Garlic |
@@ -272,5 +363,7 @@ val byLength2 = java.util.Comparator<String> { a, b ->
 | JSR-305 default annotations | warnings by default | no effect |
 | parameter of a lambda for a Java interface without annotations | platform type | nullable, unless the lambda declares a non-null type, which is checked |
 | `java.util.List<String>` for a Java parameter `List<String>` without annotations | accepted, because the type argument is a platform type | accepted, although the parameter is a `java.util.List<String?>?` |
+| parameter of an override of a Java method without annotations | nullable or non-null, as declared | the same. For a supertype `Consumer<String?>`, `String` is permitted too |
+| return type `String` of an abstract function, implemented by an inherited Java method without annotations | accepted | compile-time error: the class must override the method |
 | `wait` and `notify` | through a cast to `java.lang.Object` | not available |
 | `valueOf` of a Java enum class | throws an exception for an unknown name | returns `null` |

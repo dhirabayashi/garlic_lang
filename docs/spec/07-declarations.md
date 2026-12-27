@@ -325,18 +325,18 @@ The supertype list of a class contains at most one class, its *superclass*, and 
 2. A class MUST NOT have a final class as its superclass, including the built-in types ([3.2.8](03-types.md#328-supertypes-of-the-built-in-types)), `Ok`, and `Err`. Enum classes cannot be superclasses either.
 3. The same class or interface MUST NOT be written twice in the supertype list. It can be inherited more than once through different supertypes, as in `class D : B, C` where `B` and `C` both extend `A`, but only with the same type arguments: inheriting both `Comparable<Int>` and `Comparable<String>` is a compile-time error.
 4. A class MUST NOT be its own supertype, directly or indirectly.
-5. The supertypes of Java classes and interfaces, and inheriting from them, are specified in chapter 8.
+5. The supertypes of Java classes and interfaces are specified in [8.1.3](08-java-interop.md#813-nullness), and inheriting from them in [8.3](08-java-interop.md#83-inheriting-from-java-classes).
 
 ### 7.7.5 Overriding
 
 A member of a supertype is *open* if it is a member of an interface that is not `private`, or is declared `open` or `abstract`, or is itself an override in a class that is not final. A member declared in a class body or interface with `override` *overrides* the members of the supertypes that it matches. Only members that are visible in the class can be matched: a member with the signature of a `private` member of a supertype is a new member, and needs no `override`.
 
-1. A function matches a function with the same name, the same receiver type if it is an extension, the same number of parameters, and the same parameter types, after the type arguments of the supertype have been substituted. Its return type MUST be a subtype of each overridden return type.
+1. A function matches a function with the same name, the same receiver type if it is an extension, the same number of parameters, and the same parameter types, after the type arguments of the supertype have been substituted. If one of them has type parameters, both MUST have the same number, with the same bounds, and the types are compared after replacing the type parameters of one by those of the other. For Java methods, [8.3.2](08-java-interop.md#832-overriding-java-methods) permits some differences in nullness. Its return type MUST be a subtype of each overridden return type.
 2. A property matches a property with the same name, and the same receiver type if it is an extension. The type of a `val` that overrides a `val` MUST be a subtype of the overridden type. A `var` MAY override a `val`, and then, like a `var` that overrides a `var`, MUST have the same type. A `val` MUST NOT override a `var`.
 3. `override` is required on a member that matches an open member of a supertype, and forbidden on a member that matches none. Matching a member that is not open is a compile-time error.
 4. An override MUST NOT be less visible than the members that it overrides. Without a visibility modifier, it has their visibility. If they have different visibilities, the visibility MUST be written.
 5. An overriding function MUST NOT declare default values. It uses those of the overridden functions. If it overrides several functions that declare a default value for the same parameter, it is a compile-time error. A `vararg` parameter MUST be `vararg` in the override as well.
-6. If a class inherits more than one implementation of a member, for example from two interfaces, or from its superclass and an interface, it MUST override the member. It can call each implementation with `super<S>.m` ([5.2.2](05-expressions.md#522-this-and-super)).
+6. If a class inherits more than one implementation of a member, for example from two interfaces, or from its superclass and an interface, it MUST override the member. An implementation that is overridden by another of them is not counted. It can call each implementation with `super<S>.m` ([5.2.2](05-expressions.md#522-this-and-super)).
 
 A class that is not abstract or sealed MUST NOT have abstract members, declared or inherited, that are not overridden by members with an implementation. An enum class can have abstract members if every entry overrides them ([7.10](#710-enum-classes)).
 
@@ -346,7 +346,7 @@ Calls of an open member are dispatched at run time to the override in the class 
 
 An interface has no constructors, no `init` blocks, and no properties with backing fields. Its functions without a body are abstract, and its functions with a body are open, unless they are `private`. `private` members are not open. Its properties are abstract, unless they have a getter with a body.
 
-The members of Java interfaces with default methods, and the JVM representation of interface members with bodies, are specified in chapter 8.
+The default methods of Java interfaces are specified in [8.3.2](08-java-interop.md#832-overriding-java-methods), and the JVM representation of interface members with bodies in chapter 8.
 
 ## 7.8 Data classes
 

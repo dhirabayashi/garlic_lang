@@ -1196,6 +1196,11 @@ JVM の仕様上の上限(超えるとクラスファイルとして不正)と�
 - [x] Java の列挙型は Garlic の列挙型と同じメンバー(`name`・`ordinal`・`entries`・`valueOf`)を持つ。Java の `sealed` なインターフェースと抽象クラスは、`when` の網羅の検査の対象になる。2026-12-25 決定(詳細は仕様書第 8 章)
 - [x] Java の列挙子と定数フィールド、`Iterable.iterator()` の戻り値は、注釈がなくても非 null(`for` で Java のコレクションを回せるように)。2026-12-25 決定(詳細は仕様書第 8 章)
 - [x] `getClass()` の代わりに `x.javaClass`(`x::class` と同じ)を使う。`wait` / `notify` は呼べない(`java.util.concurrent` を使う)。2026-12-25 決定(詳細は仕様書第 8 章)
+- [x] Java のメソッドを上書きするとき、注釈がないために null 許容になった引数の型と、その中の型引数は、非 null でも書ける(`handle(List<String> xs)` を `override fun handle(xs: java.util.List<String>)` で上書きできる)。引数そのものは入口で検査し、null なら panic。要素は検査しない。配列の要素には適用しない。戻り値の型の中の型引数と、型パラメータの境界も同じ扱い。2026-12-27 決定(詳細は仕様書第 8 章)
+- [x] Java のメソッドの上書きは、ほかは Kotlin と同じにする。`getX()` は関数として上書きする。`default` メソッドは上書きしなくてよく、`super<I>.m()` で呼べる。Java の `sealed`・record・列挙型・アノテーションは継承できない。型パラメータを持つクラスは `Throwable` を継承できない。`wait()` など、継承した Java のメソッドと名前・JVM での引数の型が同じ関数を `override` なしで宣言するとコンパイルエラー。`Cloneable` を継承すると `clone()` を上書きできる。2026-12-27 決定(詳細は仕様書第 8 章)
+- [x] `java.util` のコレクションを実装するときは、`contains(E)`・`removeAt` 等の形で上書きする。Java から型の合わない値(非 null 型の引数への null を含む)が渡されたら、本体を呼ばずに `false`・`null`・`-1`・既定値を返す(Kotlin と同じ)。2026-12-27 決定(詳細は仕様書第 8 章)
+- [x] `String`・`Boolean`・`Char`・数値型・配列は `java.io.Serializable` としても、配列は `java.lang.Cloneable` としても渡せる。`Constable` など、ほかのインターフェースとしては渡せない(Kotlin と同じ)。共通の上位型を求めるときは、これらを候補にしない。2026-12-27 決定(詳細は仕様書第 8 章)
+- [x] Java のクラスが上書きした `toString()` の戻り値は、注釈がなくても非 null の `String` とし、呼び出し時に検査する(Kotlin と同じ)。2026-12-27 決定(詳細は仕様書第 8 章)
 - [ ] トップレベルに直接書く形式を持つか
 - [ ] Java から見た Garlic の型(特化したコレクションに `java.util` のインターフェースを実装させるか等)
 - [ ] `go` とチャネルを入れるか。`select` を構文にするか関数にするか

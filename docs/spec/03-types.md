@@ -111,7 +111,7 @@ In addition to `Any`, the built-in types have the following supertypes.
 
 Here `Self` stands for the type itself: `Int` is a subtype of `Comparable<Int>`. `Number`, `Comparable<in T>`, and `CharSequence` are the same types as `java.lang.Number`, `java.lang.Comparable`, and `java.lang.CharSequence`. All the types in the left column except `BigInt` are final. `BigInt` is treated as final: a class that extends it is a compile-time error.
 
-These are the only supertypes that this chapter takes into account. Passing a built-in type where Java expects another interface that its JVM class implements, such as `java.io.Serializable`, is specified in chapter 8.
+These are the only supertypes that this chapter takes into account. Passing a built-in type where Java expects `java.io.Serializable` is specified in [8.1.2](08-java-interop.md#812-mapping-of-types).
 
 ## 3.3 Nullable types
 
@@ -526,7 +526,7 @@ The *common supertype* of types `T1, …, Tn` is the type of an expression whose
 4. If one of the types is a supertype of all the others, the result is that type. If this holds for several different types, they differ only in whether function types have a receiver ([3.6](#36-function-types)). The result is then that type with `A.(P1, …, Pn) -> R` replaced by `(A, P1, …, Pn) -> R` wherever they differ.
 5. Otherwise, if one of the types is a type parameter that is not a non-null type ([3.12](#312-subtyping)), replace each such type parameter by its upper bounds with their nullability removed, determine the common supertype of the results, and make it nullable. For example, for an unbounded `T` and `String`, the result is `Any?`.
 6. Otherwise, determine a set of candidates:
-   1. Take every class and interface declaration, including `Any`, of which each of the types has a supertype, whatever its type arguments.
+   1. Take every class and interface declaration, including `Any`, of which each of the types has a supertype, whatever its type arguments. The supertypes that rule 7 of [8.1.2](08-java-interop.md#812-mapping-of-types) gives to the built-in types are not taken into account.
    2. For each declaration, determine each type argument from the corresponding arguments in those supertypes: the common argument if it is the same for all; otherwise, for a covariant parameter, the common supertype of the arguments, where an argument `out U` counts as `U`, and `*` or `in U` gives `*`; otherwise `*`. If determining an argument would require the same common supertype again, the argument is `*`.
    3. Discard each candidate that is not a supertype of all the types. For example, `Array<*>` is discarded for `Array<Int>` and `Array<String>`.
    4. Discard each candidate that is a supertype of another remaining candidate.
