@@ -3,10 +3,13 @@
 For each case (a level-3 heading), the script checks that:
 - the name is lowercase words joined by hyphens, and unique in its file
 - the first line after the heading begins with "Section: [" and links to the chapter
-- the case has exactly one code block marked kotlin, and before it only blocks
+- the case has exactly one code block marked kotlin, and otherwise only blocks
   marked java, each beginning with "// file: "
+- the java blocks before the kotlin block have none of the comments below
+- a case with java blocks after the kotlin block has no "fun main", and
+  "// error" in at most one java block, and then no "// prints:" or "// panics"
 - a block with "// error" has no "// prints:" and no "// panics"
-- "// prints:" appears only in a block with "fun main", and is written exactly so
+- "// prints:" appears only in a block with a main function, and is written exactly so
 - a block has at most one "// panics"
 
 If a file has the section "## Rules covered", the script also checks that its
@@ -81,30 +84,48 @@ def check_file(f):
             elif block is not None:
                 block.append(l)
         kinds = [k for k, _ in blocks]
-        if block is not None or kinds.count('kotlin') != 1 or kinds[-1] != 'kotlin' \
+        if block is not None or kinds.count('kotlin') != 1 \
                 or any(k not in ('kotlin', 'java') for k in kinds):
-            report(f, name, 'a case must have one block marked kotlin, after any blocks marked java')
+            report(f, name, 'a case must have one block marked kotlin, and otherwise only blocks marked java')
             continue
         for k, b in blocks:
             if k == 'java' and (not b or not b[0].startswith('// file: ')):
                 report(f, name, 'a java block must begin with "// file: "')
-        code = blocks[-1][1]
-        joined = '\n'.join(code)
-        has_error = any(re.search(r'//\s*error\b', l) for l in code)
-        prints = [l for l in code if re.search(r'//\s*prints\b', l)]
-        panics = [l for l in code if re.search(r'//\s*panics\b', l)]
-        if has_error and (prints or panics):
-            report(f, name, 'a block with "// error" must not have "// prints:" or "// panics"')
-        if prints and 'fun main' not in joined:
-            report(f, name, '"// prints:" needs a main function')
-        for l in prints:
-            if not re.search(r'// prints: ', l):
-                report(f, name, 'write "// prints: " exactly: ' + l.strip())
-        if len(panics) > 1:
-            report(f, name, 'at most one "// panics"')
+        at = kinds.index('kotlin')
+        for _, b in blocks[:at]:
+            if any(re.search(r'//\s*(error|prints|panics)\b', l) for l in b):
+                report(f, name, 'a java block before the kotlin block must not have "// error", "// prints:", or "// panics"')
+        if len(blocks) > at + 1:
+            if 'fun main' in '\n'.join(blocks[at][1]):
+                report(f, name, 'a case with java blocks after the kotlin block must not have "fun main"')
+            errors = [k for k, b in blocks[at:] if any(re.search(r'//\s*error\b', l) for l in b)]
+            if 'kotlin' in errors:
+                report(f, name, 'a case with java blocks after the kotlin block must not have "// error" in the kotlin block')
+            if len(errors) > 1:
+                report(f, name, '"// error" in more than one block')
+            if errors and any(re.search(r'//\s*(prints|panics)\b', l) for _, b in blocks for l in b):
+                report(f, name, 'a case with "// error" must not have "// prints:" or "// panics" in any block')
+        for kind, code in blocks[at:]:
+            check_block(f, name, kind, code)
     if rules:
         check_rules(f, set(names), rules)
     return len(names)
+
+def check_block(f, name, kind, code):
+    main = 'fun main' if kind == 'kotlin' else 'void main('
+    joined = '\n'.join(code)
+    has_error = any(re.search(r'//\s*error\b', l) for l in code)
+    prints = [l for l in code if re.search(r'//\s*prints\b', l)]
+    panics = [l for l in code if re.search(r'//\s*panics\b', l)]
+    if has_error and (prints or panics):
+        report(f, name, 'a block with "// error" must not have "// prints:" or "// panics"')
+    if prints and main not in joined:
+        report(f, name, '"// prints:" needs a main function')
+    for l in prints:
+        if not re.search(r'// prints: ', l):
+            report(f, name, 'write "// prints: " exactly: ' + l.strip())
+    if len(panics) > 1:
+        report(f, name, 'at most one "// panics"')
 
 files = sorted(glob.glob('spec/cases/[0-9]*.md'))
 total = sum(check_file(f) for f in files)

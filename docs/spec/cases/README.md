@@ -4,9 +4,11 @@ Each file in this directory collects example programs for one chapter of the spe
 
 ## Format
 
-Each case is a level-3 heading with a name, a line `Section:` that links to the rules it checks, and one code block of Garlic, marked `kotlin`.
+Each case is a level-3 heading with a name, a line `Section:` that links to the rules it checks, and one code block of Garlic, marked `kotlin`. The Garlic file is named `case`, with the extension of Garlic source files, so that its file class is `CaseGarlic` ([8.4.1](../08-java-interop.md#841-file-classes)).
 
-A case can also have code blocks of Java, marked `java`, before the Garlic block. Each begins with a line `// file: ` and the path of the file, such as `// file: p/Names.java`. The Java files are compiled with `javac` before the Garlic file, and their classes are on the class path of the Garlic file. The annotations of JSpecify (`org.jspecify.annotations`), JetBrains (`org.jetbrains.annotations`), and JSR-305 (`javax.annotation`) are on the class path of both. The comments described below apply only to the Garlic block.
+A case can also have code blocks of Java, marked `java`, before the Garlic block. Each begins with a line `// file: ` and the path of the file, such as `// file: p/Names.java`. The Java files are compiled with `javac` before the Garlic file, and their classes are on the class path of the Garlic file. The annotations of JSpecify (`org.jspecify.annotations`), JetBrains (`org.jetbrains.annotations`), and JSR-305 (`javax.annotation`) are on the class path of both. The comments described below do not apply to these blocks.
+
+A case can also have code blocks of Java after the Garlic block, to check how Java sees Garlic declarations. They have the same form, and are compiled with `javac` after the Garlic file, with its classes on the class path. The comments described below apply to them too: `javac` MUST reject each line with `// error`, and `// prints:` shows the output of the method `main` of the Java class that has one. Such a case has no `main` function in the Garlic block. `// error` is permitted in at most one of these blocks, and then no block has `// prints:` or `// panics`, because the program as a whole is rejected. It is not permitted in the Garlic block, because the Java files after it could then not be compiled.
 
 - A line with the comment `// error` or `// error: …` MUST be rejected with a compile-time error. A conforming implementation reports an error on that line, or, for an error that spans several lines, on one of them. If there is any such line, the program as a whole is rejected.
 - A code block without `// error` MUST be accepted. If it has a `main` function, `// prints: …` shows the output of the line: everything after `prints: ` up to the end of the line. If the line is executed several times or prints several lines, the lines of output are separated by ` | `. `// panics` marks the line that panics. Warnings are permitted.
@@ -45,4 +47,4 @@ The files are named after the chapters:
 | 5 | [05-expressions.md](05-expressions.md) |
 | 6 | [06-statements.md](06-statements.md) |
 | 7 | [07-declarations.md](07-declarations.md) |
-| 8 | [08-java-interop.md](08-java-interop.md) (8.1 to 8.3 only) |
+| 8 | [08-java-interop.md](08-java-interop.md) (8.1 to 8.3, and 8.4.1 to 8.4.6) |

@@ -2,7 +2,7 @@
 
 These cases check the rules of [chapter 8](../08-java-interop.md). Each case is also checked against the other chapters, so that a case that is accepted is a valid program. See [README.md](README.md) for the format, including the Java files of a case.
 
-No case depends on 8.4 or chapter 9, except that a panic ends the program.
+No case depends on the parts of 8.4 that are not written yet, or on chapter 9, except that a panic ends the program.
 
 ## 8.1 Java types in Garlic
 
@@ -3691,6 +3691,981 @@ interface Titled { val title: String? }
 class A : Fields(), Titled             // error: title is not implemented
 ```
 
+## 8.4 Garlic declarations in Java
+
+### file-class
+
+Section: [8.4.1](../08-java-interop.md#841-file-classes), rule 1, and [8.4.3](../08-java-interop.md#843-functions-and-constructors), rules 1 and 2.
+
+```kotlin
+fun twice(n: Int): Int = n * 2
+fun half(n: Int32): Int32 = n / 2
+fun nothing() { }
+fun String.shout(n: Int32): String = this + "!".repeat(n)
+val String.first: Char get() = this[0]
+```
+
+```java
+// file: Test.java
+public class Test {
+    public static void main(String[] args) {
+        long a = CaseGarlic.twice(4_000_000_000L);
+        int b = CaseGarlic.half(8);
+        CaseGarlic.nothing();
+        System.out.println(a);                         // prints: 8000000000
+        System.out.println(b);                         // prints: 4
+        System.out.println(CaseGarlic.shout("a", 2));  // prints: a!!
+        System.out.println(CaseGarlic.getFirst("xy")); // prints: x
+    }
+}
+```
+
+### file-class-with-another-name
+
+Section: [8.4.1](../08-java-interop.md#841-file-classes), rule 2.
+
+```kotlin
+@file:JvmName("Util")
+
+package app
+
+fun one(): Int = 1
+```
+
+```java
+// file: Test.java
+import app.Util;
+
+public class Test {
+    public static void main(String[] args) {
+        System.out.println(Util.one());                // prints: 1
+    }
+}
+```
+
+### file-class-that-clashes-with-a-class
+
+Section: [8.4.1](../08-java-interop.md#841-file-classes), rule 4.
+
+```kotlin
+fun f() { }
+class CaseGarlic                       // error: the file class has the same name
+```
+
+### file-without-a-file-class
+
+Section: [8.4.1](../08-java-interop.md#841-file-classes), rule 3. A file with only classes has no file class, so the name is free.
+
+```kotlin
+class CaseGarlic(val n: Int)
+```
+
+```java
+// file: Test.java
+public class Test {
+    public static void main(String[] args) {
+        System.out.println(new CaseGarlic(3).getN());  // prints: 3
+    }
+}
+```
+
+### classes-in-java
+
+Section: [8.4.2](../08-java-interop.md#842-classes-and-interfaces), rules 1 and 2.
+
+```kotlin
+open class Animal(val name: String) {
+    open fun sound(): String = "..."
+    fun describe(): String = name + ": " + sound()
+    class Tag(val id: Int)
+}
+
+abstract class Shape {
+    abstract fun area(): Double
+}
+```
+
+```java
+// file: Dog.java
+public class Dog extends Animal {
+    public Dog() { super("Dog"); }
+    @Override public String sound() { return "woof"; }
+}
+```
+
+```java
+// file: Test.java
+public class Test {
+    public static void main(String[] args) {
+        System.out.println(new Dog().describe());      // prints: Dog: woof
+        System.out.println(new Animal.Tag(7).getId()); // prints: 7
+        Shape s = new Shape() {
+            @Override public double area() { return 1.5; }
+        };
+        System.out.println(s.area());                  // prints: 1.5
+    }
+}
+```
+
+### final-declarations-in-java
+
+Section: [8.4.2](../08-java-interop.md#842-classes-and-interfaces), rule 2, and [8.4.3](../08-java-interop.md#843-functions-and-constructors), rule 1.
+
+```kotlin
+class Closed
+open class Base {
+    fun f() { }
+}
+```
+
+```java
+// file: Sub.java
+public class Sub {
+    static class A extends Closed { }                  // error: final
+    static class B extends Base {
+        @Override public void f() { }                  // error: f is final
+    }
+}
+```
+
+### sealed-types-in-java
+
+Section: [8.4.2](../08-java-interop.md#842-classes-and-interfaces), rule 3.
+
+```kotlin
+sealed interface Shape {
+    class Circle(val r: Int) : Shape
+    class Square(val a: Int) : Shape
+}
+```
+
+```java
+// file: Test.java
+public class Test {
+    static long size(Shape s) {
+        return switch (s) {
+            case Shape.Circle c -> c.getR();
+            case Shape.Square q -> q.getA();
+        };
+    }
+    public static void main(String[] args) {
+        System.out.println(size(new Shape.Circle(5))); // prints: 5
+        System.out.println(size(new Shape.Square(6))); // prints: 6
+    }
+}
+```
+
+### sealed-types-cannot-be-extended-in-java
+
+Section: [8.4.2](../08-java-interop.md#842-classes-and-interfaces), rule 3.
+
+```kotlin
+sealed interface Shape
+class Circle : Shape
+```
+
+```java
+// file: Mine.java
+public final class Mine implements Shape { }           // error: not a permitted subclass
+```
+
+### interfaces-in-java
+
+Section: [8.4.2](../08-java-interop.md#842-classes-and-interfaces), rule 4.
+
+```kotlin
+interface Greeter {
+    val name: String
+    val mark: String get() = "!"
+    fun greet(): String = "Hi, " + name + end()
+    private fun end(): String = mark
+}
+```
+
+```java
+// file: Test.java
+public class Test {
+    public static void main(String[] args) {
+        Greeter g = new Greeter() {
+            @Override public String getName() { return "Ann"; }
+        };
+        System.out.println(g.greet());                 // prints: Hi, Ann!
+    }
+}
+```
+
+### enum-classes-in-java
+
+Section: [8.4.2](../08-java-interop.md#842-classes-and-interfaces), rule 5.
+
+```kotlin
+enum class Color(val code: Int) { RED(10), BLUE(20) }
+```
+
+```java
+// file: Test.java
+public class Test {
+    public static void main(String[] args) {
+        Color c = Color.BLUE;
+        int i = c.ordinal();
+        System.out.println(c.name());                  // prints: BLUE
+        System.out.println(i);                         // prints: 1
+        System.out.println(c.getCode());               // prints: 20
+        System.out.println(Color.values().length);     // prints: 2
+        System.out.println(Color.valueOf("RED"));      // prints: RED
+        System.out.println(Color.getEntries() != null);        // prints: true
+        switch (c) {
+            case RED -> System.out.println("red");
+            case BLUE -> System.out.println("blue");   // prints: blue
+        }
+    }
+}
+```
+
+### enum-classes-with-class-bodies-in-java
+
+Section: [8.4.2](../08-java-interop.md#842-classes-and-interfaces), rule 2. The class is neither `final` nor, for `Op`, instantiable.
+
+```kotlin
+enum class Op {
+    ADD { override fun apply(a: Int, b: Int): Int = a + b },
+    MUL { override fun apply(a: Int, b: Int): Int = a * b };
+    abstract fun apply(a: Int, b: Int): Int
+}
+
+enum class Level {
+    LOW, HIGH { override fun mark(): String = "!" };
+    open fun mark(): String = "."
+}
+
+enum class Plain { A }
+```
+
+```java
+// file: Test.java
+import java.lang.reflect.Modifier;
+
+public class Test {
+    public static void main(String[] args) {
+        System.out.println(Op.MUL.apply(3, 4));        // prints: 12
+        System.out.println(Level.LOW.mark() + Level.HIGH.mark());      // prints: .!
+        System.out.println(Modifier.isAbstract(Op.class.getModifiers()));      // prints: true
+        System.out.println(Modifier.isFinal(Level.class.getModifiers()));      // prints: false
+        System.out.println(Modifier.isFinal(Plain.class.getModifiers()));      // prints: true
+    }
+}
+```
+
+### data-classes-in-java
+
+Section: [8.4.2](../08-java-interop.md#842-classes-and-interfaces), rule 6.
+
+```kotlin
+data class Point(val x: Int, val y: Int)
+```
+
+```java
+// file: Test.java
+public class Test {
+    public static void main(String[] args) {
+        Point p = new Point(1, 2);
+        System.out.println(p.component2());            // prints: 2
+        System.out.println(p.copy(3, 4));              // prints: Point(x=3, y=4)
+        System.out.println(p.equals(new Point(1, 2))); // prints: true
+    }
+}
+```
+
+### visibility-in-java
+
+Section: [8.4.2](../08-java-interop.md#842-classes-and-interfaces), the table of visibilities. `protected` and `private` declarations cannot be used from another package.
+
+```kotlin
+package app
+
+open class Base {
+    protected fun prot() { }
+    private fun priv() { }
+}
+
+private class Hidden
+private fun secret() { }
+internal class Inner
+internal fun shared(): Int = 1
+```
+
+```java
+// file: q/Use.java
+package q;
+
+public class Use extends app.Base {
+    void f(app.Base b) {
+        prot();
+        new app.Inner();
+        app.CaseGarlic.shared();
+        b.prot();                                      // error: protected
+        b.priv();                                      // error: private
+        app.CaseGarlic.secret();                       // error: private
+        new app.Hidden();                              // error: not visible outside the package app
+    }
+}
+```
+
+### internal-members-in-java
+
+Section: [8.4.3](../08-java-interop.md#843-functions-and-constructors), rule 5. The names of `internal` members are changed.
+
+```kotlin
+class A {
+    internal fun f() { }
+    internal val v: Int = 1
+    fun g() { }
+}
+```
+
+```java
+// file: Use.java
+public class Use {
+    void use(A a) {
+        a.g();
+        a.f();                                         // error: the name is not f
+        a.getV();                                      // error: the name is not getV
+    }
+}
+```
+
+### overrides-of-internal-members
+
+Section: [8.4.3](../08-java-interop.md#843-functions-and-constructors), rule 6. The override has a method for each JVM name.
+
+```kotlin
+open class Base {
+    internal open fun f(): String = "base"
+    internal open val v: Int get() = 1
+}
+
+interface HasF {
+    fun f(): String
+}
+
+class Both : Base(), HasF {
+    override fun f(): String = "both"
+}
+
+class Wider : Base() {
+    public override fun f(): String = "wider"
+    public override val v: Int get() = 2
+}
+
+fun callBase(b: Base): String = b.f() + b.v
+```
+
+```java
+// file: Test.java
+public class Test {
+    public static void main(String[] args) {
+        HasF h = new Both();
+        System.out.println(h.f());                     // prints: both
+        System.out.println(new Both().f());            // prints: both
+        System.out.println(new Wider().f());           // prints: wider
+        System.out.println(new Wider().getV());        // prints: 2
+        System.out.println(CaseGarlic.callBase(new Both()));   // prints: both1
+        System.out.println(CaseGarlic.callBase(new Wider()));  // prints: wider2
+    }
+}
+```
+
+### jvm-names-of-internal-members
+
+Section: [8.4.3](../08-java-interop.md#843-functions-and-constructors), rule 5. The names are determined separately for each accessor, and `@JvmName` is not changed.
+
+```kotlin
+class A {
+    internal var name: String = ""
+    var size: Int = 1
+        internal set
+    @JvmName("execute")
+    internal fun run() { }
+}
+
+internal fun top() { }
+```
+
+```java
+// file: Test.java
+import java.lang.reflect.Method;
+
+public class Test {
+    public static void main(String[] args) {
+        for (String p : new String[] { "getName$", "setName$", "getSize", "setSize$", "execute" }) {
+            boolean found = false;
+            for (Method m : A.class.getDeclaredMethods()) {
+                found |= p.endsWith("$") ? m.getName().startsWith(p) : m.getName().equals(p);
+            }
+            System.out.println(p + " " + found);       // prints: getName$ true | setName$ true | getSize true | setSize$ true | execute true
+        }
+        new A().execute();
+        CaseGarlic.top();
+    }
+}
+```
+
+### varargs-and-default-values-in-java
+
+Section: [8.4.3](../08-java-interop.md#843-functions-and-constructors), rules 3 and 4.
+
+```kotlin
+fun count(name: String, vararg xs: Int32): Int32 = xs.size.toInt32()
+fun first(vararg xs: Int32, sep: String): Int32 = xs[0]
+class Config(val port: Int = 80, val host: String = "local")
+```
+
+```java
+// file: Test.java
+public class Test {
+    public static void main(String[] args) {
+        System.out.println(CaseGarlic.count("a", 1, 2, 3));            // prints: 3
+        System.out.println(CaseGarlic.first(new int[] { 4 }, ","));    // prints: 4
+        System.out.println(new Config().getPort());                    // prints: 80
+        System.out.println(new Config(1, "h").getHost());              // prints: h
+    }
+}
+```
+
+### constructors-without-parameters-in-java
+
+Section: [8.4.3](../08-java-interop.md#843-functions-and-constructors), rule 4, and [8.4.5](../08-java-interop.md#845-jvmname-and-jvmoverloads), rule 4. `Both` has one such constructor, and not two.
+
+```kotlin
+class Both @JvmOverloads constructor(val a: Int = 1, val b: Int = 2)
+
+class Own(val a: Int = 1) {
+    constructor() : this(7)
+}
+
+class None()
+```
+
+```java
+// file: Test.java
+import java.lang.reflect.Constructor;
+
+public class Test {
+    public static void main(String[] args) {
+        System.out.println(new Both().getB());         // prints: 2
+        System.out.println(new Both(5).getA());        // prints: 5
+        System.out.println(new Own().getA());          // prints: 7
+        System.out.println(count(Both.class));         // prints: 3
+        System.out.println(count(None.class));         // prints: 1
+    }
+    static int count(Class<?> c) {
+        int n = 0;
+        for (Constructor<?> k : c.getConstructors()) {
+            if (!k.isSynthetic()) { n++; }
+        }
+        return n;
+    }
+}
+```
+
+### private-constructor-with-default-values
+
+Section: [8.4.3](../08-java-interop.md#843-functions-and-constructors), rule 4.
+
+```kotlin
+class Hidden private constructor(val a: Int = 1)
+```
+
+```java
+// file: Use.java
+public class Use {
+    Object use() {
+        return new Hidden();                           // error: there is no visible constructor
+    }
+}
+```
+
+### default-values-are-not-used-in-java
+
+Section: [8.4.3](../08-java-interop.md#843-functions-and-constructors), rules 3 and 4.
+
+```kotlin
+fun f(a: Int, b: Int = 1) { }
+fun g(vararg xs: Int32, sep: String) { }
+class C(val a: Int, val b: Int = 1)
+```
+
+```java
+// file: Use.java
+public class Use {
+    void use() {
+        CaseGarlic.f(1, 2);
+        CaseGarlic.f(1);                               // error: b must be passed
+        CaseGarlic.g(1, 2, ",");                       // error: xs is an array
+        new C(1);                                      // error: b must be passed
+    }
+}
+```
+
+### internal-overrides-keep-the-java-name
+
+Section: [8.4.3](../08-java-interop.md#843-functions-and-constructors), rule 6.
+
+```java
+// file: p/Task.java
+package p;
+
+public abstract class Task {
+    abstract void run();
+}
+```
+
+```kotlin
+package p
+
+class A : Task() {
+    internal override fun run() { println("A") }
+}
+```
+
+```java
+// file: p/Test.java
+package p;
+
+public class Test {
+    public static void main(String[] args) {
+        Task t = new A();
+        t.run();                                       // prints: A
+    }
+}
+```
+
+### inline-functions-in-java
+
+Section: [8.4.3](../08-java-interop.md#843-functions-and-constructors), rule 7.
+
+```kotlin
+inline fun <T> same(x: T, y: T): Boolean = x == y
+```
+
+```java
+// file: Test.java
+public class Test {
+    public static void main(String[] args) {
+        System.out.println(CaseGarlic.same("a", "a")); // prints: true
+    }
+}
+```
+
+### reified-functions-are-not-available-in-java
+
+Section: [8.4.3](../08-java-interop.md#843-functions-and-constructors), rule 7.
+
+```kotlin
+inline fun <reified T> isA(x: Any): Boolean = x is T
+```
+
+```java
+// file: Use.java
+public class Use {
+    boolean use() {
+        return CaseGarlic.isA("a");                    // error: isA has a reified type parameter
+    }
+}
+```
+
+### names-of-accessors
+
+Section: [8.4.4](../08-java-interop.md#844-properties), rules 1 and 2.
+
+```kotlin
+class A {
+    var name: String = "n"
+    var isOpen: Boolean = false
+    var `is`: Int = 3
+    var island: Int = 1
+    val URL: String = "u"
+    val x1: Int = 5
+}
+
+var total: Int = 0
+```
+
+```java
+// file: Test.java
+public class Test {
+    public static void main(String[] args) {
+        A a = new A();
+        a.setName("m");
+        a.setOpen(true);
+        a.setIsland(2);
+        CaseGarlic.setTotal(9);
+        System.out.println(a.getName());               // prints: m
+        System.out.println(a.isOpen());                // prints: true
+        a.setIs(4);
+        System.out.println(a.getIs());                 // prints: 4
+        System.out.println(a.getIsland());             // prints: 2
+        System.out.println(a.getURL());                // prints: u
+        System.out.println(a.getX1());                 // prints: 5
+        System.out.println(CaseGarlic.getTotal());     // prints: 9
+    }
+}
+```
+
+### accessors-that-do-not-exist-in-java
+
+Section: [8.4.4](../08-java-interop.md#844-properties), rules 1 and 3.
+
+```kotlin
+class A {
+    val fixed: Int = 1
+    var visits: Int = 0
+        private set
+    private var hidden: Int = 2
+}
+```
+
+```java
+// file: Use.java
+public class Use {
+    void use(A a) {
+        a.getFixed();
+        a.getVisits();
+        a.setFixed(1);                                 // error: a val has no setter
+        a.setVisits(1);                                // error: the setter is private
+        a.getHidden();                                 // error: the property is private
+        a.visits = 1;                                  // error: the field is private
+    }
+}
+```
+
+### private-accessors-have-no-methods
+
+Section: [8.4.4](../08-java-interop.md#844-properties), rule 3. Reflection shows the difference from a `private` method.
+
+```kotlin
+class A {
+    var visits: Int = 0
+        private set
+    private var hidden: Int = 2
+    fun next(): Int {
+        visits += 1
+        hidden += 1
+        return hidden
+    }
+}
+```
+
+```java
+// file: Test.java
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+
+public class Test {
+    public static void main(String[] args) {
+        int accessors = 0;
+        for (Method m : A.class.getDeclaredMethods()) {
+            if (!m.isSynthetic() && !m.getName().equals("next")) {
+                accessors++;
+                System.out.println(m.getName());       // prints: getVisits
+            }
+        }
+        System.out.println(accessors);                 // prints: 1
+        boolean allPrivate = true;
+        for (Field f : A.class.getDeclaredFields()) {
+            allPrivate &= f.isSynthetic() || Modifier.isPrivate(f.getModifiers());
+        }
+        System.out.println(allPrivate);                // prints: true
+    }
+}
+```
+
+### accessors-that-java-can-override
+
+Section: [8.4.4](../08-java-interop.md#844-properties), rule 1.
+
+```kotlin
+open class Account {
+    val balance: Int = 100
+    open val limit: Int = 10
+    fun show(): String = "$balance $limit"
+}
+
+interface Counter {
+    var count: Int
+        get() = 5
+        set(v) { }
+}
+```
+
+```java
+// file: Mine.java
+public class Mine extends Account implements Counter {
+    @Override public long getLimit() { return 20; }
+}
+```
+
+```java
+// file: Test.java
+public class Test {
+    public static void main(String[] args) {
+        Mine m = new Mine();
+        m.setCount(3);
+        System.out.println(m.show());                  // prints: 100 20
+        System.out.println(m.getCount());              // prints: 5
+    }
+}
+```
+
+### final-accessors-in-java
+
+Section: [8.4.4](../08-java-interop.md#844-properties), rule 1.
+
+```kotlin
+open class Account {
+    val balance: Int = 100
+}
+```
+
+```java
+// file: Fake.java
+public class Fake extends Account {
+    @Override public long getBalance() { return 999; } // error: getBalance is final
+}
+```
+
+### constants-in-java
+
+Section: [8.4.4](../08-java-interop.md#844-properties), rule 4. A `case` label needs a constant.
+
+```kotlin
+const val LIMIT: Int32 = 3
+const val NAME = "garlic"
+```
+
+```java
+// file: Test.java
+public class Test {
+    static String kind(int n) {
+        switch (n) {
+            case CaseGarlic.LIMIT: return "limit";
+            default: return "other";
+        }
+    }
+    public static void main(String[] args) {
+        System.out.println(kind(3));                   // prints: limit
+        System.out.println(CaseGarlic.NAME);           // prints: garlic
+    }
+}
+```
+
+### jvm-name
+
+Section: [8.4.5](../08-java-interop.md#845-jvmname-and-jvmoverloads), rules 1 and 3.
+
+```kotlin
+fun total(xs: java.util.List<Int>): String = "ints"
+@JvmName("totalOfStrings")
+fun total(xs: java.util.List<String>): String = "strings"
+
+@JvmName("create")
+fun `new`(): String = "new"
+
+class A {
+    val size: Int
+        @JvmName("count") get() = 3
+}
+```
+
+```java
+// file: Test.java
+public class Test {
+    public static void main(String[] args) {
+        System.out.println(CaseGarlic.total(java.util.List.of(1L)));            // prints: ints
+        System.out.println(CaseGarlic.totalOfStrings(java.util.List.of("a")));  // prints: strings
+        System.out.println(CaseGarlic.create());       // prints: new
+        System.out.println(new A().count());           // prints: 3
+    }
+}
+```
+
+### jvm-name-has-no-effect-in-garlic
+
+Section: [8.4.5](../08-java-interop.md#845-jvmname-and-jvmoverloads), first paragraph.
+
+```kotlin
+@JvmName("other")
+fun f(): Int = 1
+
+fun g() {
+    println(f())
+    println(other())                   // error: there is no function other in Garlic
+}
+```
+
+### wrong-uses-of-jvm-name
+
+Section: [8.4.5](../08-java-interop.md#845-jvmname-and-jvmoverloads), rules 1 and 2.
+
+```kotlin
+@JvmName("B")                          // error: a class
+class A
+
+open class C {
+    @JvmName("x")                      // error: f is open
+    open fun f() { }
+    @JvmName("y")
+    fun g() { }
+}
+
+interface I {
+    @JvmName("z")                      // error: a member of an interface
+    fun h()
+}
+
+@JvmName("a.b")                        // error: the name contains a dot
+fun k() { }
+
+@JvmName("p")                          // error: a property as a whole
+val prop: Int = 1
+
+class D {
+    @JvmName("q")                      // error: a constructor
+    constructor(n: Int)
+}
+
+fun outer() {
+    @JvmName("r")                      // error: a local function
+    fun local() { }
+}
+```
+
+### jvm-overloads
+
+Section: [8.4.5](../08-java-interop.md#845-jvmname-and-jvmoverloads), rule 4.
+
+```kotlin
+@JvmOverloads
+fun f(a: Int, b: Int = 2, c: String = "c", d: Boolean): String = "$a $b $c $d"
+
+class Two @JvmOverloads constructor(val a: Int, val b: Int = 5)
+```
+
+```java
+// file: Test.java
+public class Test {
+    public static void main(String[] args) {
+        System.out.println(CaseGarlic.f(1, 3, "x", true));     // prints: 1 3 x true
+        System.out.println(CaseGarlic.f(1, 3, true));          // prints: 1 3 c true
+        System.out.println(CaseGarlic.f(1, true));             // prints: 1 2 c true
+        System.out.println(new Two(4).getB());                 // prints: 5
+    }
+}
+```
+
+### wrong-uses-of-jvm-overloads
+
+Section: [8.4.5](../08-java-interop.md#845-jvmname-and-jvmoverloads), rule 5.
+
+```kotlin
+abstract class A {
+    @JvmOverloads                      // error: abstract
+    abstract fun f(n: Int = 1)
+}
+
+interface I {
+    @JvmOverloads                      // error: a member of an interface
+    fun g(n: Int = 1) { }
+}
+
+fun outer() {
+    @JvmOverloads                      // error: a local function
+    fun local(n: Int = 1) { }
+}
+```
+
+### conflicts-between-jvm-methods
+
+Section: [8.4.6](../08-java-interop.md#846-conflicts-between-jvm-methods), rule 1.
+
+```kotlin
+class A {
+    val name: String = ""
+    fun getName(): String = ""         // error: the getter of name has the same signature
+    fun getSize(): Int = 1             // OK
+}
+
+class B {
+    val name: String = ""
+    fun getName(): Int = 1             // OK: another return type, though Java code cannot choose
+}
+
+@JvmOverloads
+fun k(n: Int = 1) { }
+fun k() { }                            // error: k(n) also generates k()
+
+@JvmName("m")
+fun m1() { }
+fun m() { }                            // error: m1 has the same JVM signature
+```
+
+### conflicts-with-inherited-jvm-methods
+
+Section: [8.4.6](../08-java-interop.md#846-conflicts-between-jvm-methods), rule 2.
+
+```kotlin
+open class Base {
+    fun getSize(): Int = 1
+    open fun getLength(): Int = 1
+    open fun getKind(): Int = 1
+    fun reset() { }
+    fun stop() { }
+    val total: Int = 1
+    private fun getSecret(): Int = 1
+}
+
+class Child : Base() {
+    val size: Int = 2                  // error: Base.getSize is final
+    val length: Int = 2                // error: the getter does not override Base.getLength
+    val kind: String = ""              // error: the return type does not matter
+    @JvmOverloads
+    fun reset(n: Int = 1) { }          // error: also generates reset()
+    @JvmName("stop")
+    fun halt() { }                     // error: Base.stop has the name
+    fun getTotal(): Int = 3            // error: the getter of Base.total has the name
+    val secret: Int = 1                // OK: Base.getSecret is private
+}
+
+class C {
+    val `class`: Int = 1               // error: getClass() is a method of Object
+}
+
+interface Sink<T> { fun accept(x: T) }
+class Ints : Sink<Int> {
+    override fun accept(x: Int) { }
+    fun accept(x: Any) { }             // error: Sink.accept has a parameter of the erased type Any
+}
+```
+
+### conflicts-between-supertypes
+
+Section: [8.4.6](../08-java-interop.md#846-conflicts-between-jvm-methods), rule 3.
+
+```kotlin
+interface HasFunction { fun getSize(): Int }
+interface AlsoFunction { fun getSize(): Int }
+interface HasProperty { val size: Int }
+open class Base { open fun getSize(): Int = 1 }
+interface HasDefault { val size: Int get() = 5 }
+
+class Fine : HasFunction, AlsoFunction { override fun getSize(): Int = 1 }
+open class Closed { fun getSize(): Int = 1 }
+class AlsoFine : Closed(), HasFunction         // OK: Closed.getSize implements the function
+interface A : HasFunction, HasProperty         // error: getSize() is a function and a getter
+class B : Base(), HasDefault                   // error: getSize() is a function and a getter
+```
+
 ## Rules covered
 
 | Rule | Cases |
@@ -3804,3 +4779,39 @@ class A : Fields(), Titled             // error: title is not implemented
 | 8.3.4 rule 2: `finalize` and `clone` are declared without `override`, and `finalize` SHOULD warn | `clone-and-finalize`, `clone-without-cloneable` |
 | 8.3.4 rule 3: `clone` of a `Cloneable` | `clone-and-finalize`, `clone-without-cloneable` |
 | 8.3.4 rule 4: properties and Java fields, and SHOULD warn | `property-that-hides-a-java-field`, `field-does-not-implement-a-property` |
+| 8.4: other generated classes and methods are inaccessible | not checked: their names are unspecified |
+| 8.4.1 rule 1: the name of the file class: uppercase, and `Garlic` | `file-class` |
+| 8.4.1 rule 1: characters that cannot occur in a Java identifier | not checked: the Garlic file of every case has the same name |
+| 8.4.1 rule 2: `@file:JvmName` | `file-class-with-another-name` |
+| 8.4.1 rule 3: files without a file class | `file-without-a-file-class` |
+| 8.4.1 rule 4: conflicts between file classes and classes | `file-class-that-clashes-with-a-class` |
+| 8.4.2 rule 1: classes and nested classes | `classes-in-java` |
+| 8.4.2 rule 2: `final` and `abstract` classes | `classes-in-java`, `final-declarations-in-java`, `enum-classes-with-class-bodies-in-java` |
+| 8.4.2 rule 3: sealed types | `sealed-types-in-java`, `sealed-types-cannot-be-extended-in-java` |
+| 8.4.2 rule 4: interface members with bodies | `interfaces-in-java`, `accessors-that-java-can-override` |
+| 8.4.2 rule 5: enum classes | `enum-classes-in-java` |
+| 8.4.2 rule 6: data classes | `data-classes-in-java` |
+| 8.4.2 table: visibility | `visibility-in-java`, `internal-members-in-java` |
+| 8.4.3 rule 1: functions, and `final` methods | `file-class`, `final-declarations-in-java` |
+| 8.4.3 rule 2: extension functions | `file-class` |
+| 8.4.3 rule 3: `vararg` parameters | `varargs-and-default-values-in-java`, `default-values-are-not-used-in-java` |
+| 8.4.3 rule 4: default values, and the constructor without parameters | `varargs-and-default-values-in-java`, `default-values-are-not-used-in-java`, `constructors-without-parameters-in-java`, `private-constructor-with-default-values` |
+| 8.4.3 rule 5: JVM names, `@JvmName`, and `internal` members | `jvm-names-of-internal-members`, `internal-members-in-java`, `visibility-in-java` |
+| 8.4.3 rule 6: the JVM methods of overrides | `overrides-of-internal-members`, `internal-overrides-keep-the-java-name` |
+| 8.4.3 rule 7: `inline` functions | `inline-functions-in-java`, `reified-functions-are-not-available-in-java` |
+| 8.4.3 rule 8: names that are not Java identifiers | `jvm-name` |
+| 8.4.4 rule 1: accessors, which are `final` unless they are open | `accessors-that-java-can-override`, `final-accessors-in-java`, `names-of-accessors`, `file-class`, `accessors-that-do-not-exist-in-java` |
+| 8.4.4 rule 2: the names of accessors | `names-of-accessors` |
+| 8.4.4 rule 3: private accessors and backing fields | `private-accessors-have-no-methods`, `accessors-that-do-not-exist-in-java` |
+| 8.4.4 rule 4: constants | `constants-in-java` |
+| 8.4.4 rule 4: code that uses a constant MUST be compiled again if its value changes | not checked: needs two compilations |
+| 8.4.4 rule 5: accessors can conflict with functions | `conflicts-between-jvm-methods`, `conflicts-with-inherited-jvm-methods` |
+| 8.4.5: the annotations have no effect in Garlic | `jvm-name-has-no-effect-in-garlic` |
+| 8.4.5 rule 1: `@JvmName` on functions and accessors | `jvm-name`, `wrong-uses-of-jvm-name` |
+| 8.4.5 rule 2: where `@JvmName` is not permitted | `wrong-uses-of-jvm-name` |
+| 8.4.5 rule 3: functions with the same signature | `jvm-name` |
+| 8.4.5 rule 4: `@JvmOverloads`, and SHOULD warn | `jvm-overloads`, `constructors-without-parameters-in-java` |
+| 8.4.5 rule 5: where `@JvmOverloads` is not permitted | `wrong-uses-of-jvm-overloads` |
+| 8.4.6 rule 1: two methods of one class with the same signature | `conflicts-between-jvm-methods` |
+| 8.4.6 rule 2: inherited methods | `conflicts-with-inherited-jvm-methods` |
+| 8.4.6 rule 3: two inherited methods | `conflicts-between-supertypes` |
