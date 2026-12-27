@@ -976,6 +976,10 @@ Garlic は Kotlin に似ているため、AI(大規模言語モデル)は Kotlin
 | REPL の行編集 | JLine 3 | 履歴・複数行編集・補完の表示をそのまま使える |
 | CLI | `garlic run` / `garlic build` / `garlic repl` / `garlic fmt` / `garlic test` | |
 
+### 識別子の Unicode の版
+
+識別子に使える文字は、コンパイラを動かす JDK の `Character` の判定に、`XID_Start`・`XID_Continue` との差の補正を加えて決める。JDK 25 では Unicode 16.0 になる(仕様書 1.1.2 は、版を文書に書くことを求めている)。補正する文字は Unicode 16.0 のデータと比べて求めたので、JDK を上げるときは比べ直す。
+
 ### デバッグ情報
 
 コンパイラはフェーズ 0 から、バイトコードに次のデバッグ情報を出力する。JVM 標準のデバッガで Garlic のソースを 1 行ずつ実行するための下地になる。IDE でブレークポイントを置くには、別途 IDE 側の対応が必要である。

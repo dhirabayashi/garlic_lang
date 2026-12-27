@@ -10,7 +10,7 @@ Section: [1.1](../01-lexical-structure.md#11-source-text). The file begins with 
 
 ```kotlin
 // (the file starts with U+FEFF)
-fun main() { println("ok") }
+fun main() { println("ok") }      // prints: ok
 ```
 
 ### bom-in-string
@@ -35,7 +35,7 @@ Section: [1.1.1](../01-lexical-structure.md#111-line-terminators). LF, CR, and C
 fun main() {
     val a = 1
     val b = 2
-    println(a + b)
+    println(a + b)       // prints: 3
 }
 ```
 
@@ -60,12 +60,12 @@ Section: [1.2](../01-lexical-structure.md#12-tokens), [1.7](../01-lexical-struct
 fun main() {
     val inside = true
     val xs = listOf(1, 2)
-    println(3 !in xs)       // OK: "!in"
-    println(!inside)        // OK: "!" and "inside"
+    println(3 !in xs)       // prints: true
+    println(!inside)        // prints: false
     val a: Any = 1
-    println(a !is String)   // OK: "!is"
+    println(a !is String)   // prints: true
     val isOk = false
-    println(!isOk)          // OK: "!" and "isOk"
+    println(!isOk)          // prints: true
 }
 ```
 
@@ -77,7 +77,7 @@ Section: [1.3](../01-lexical-structure.md#13-comments).
 
 ```kotlin
 /* outer /* inner */ still a comment */
-fun main() { println(1) }
+fun main() { println(1) }         // prints: 1
 ```
 
 ### unterminated-block-comment
@@ -134,7 +134,7 @@ fun main() {
     val π = 3.14159
     val 名前 = "garlic"
     val _count = 1
-    println("$名前 $π $_count")
+    println("$名前 $π $_count")      // prints: garlic 3.14159 1
 }
 ```
 
@@ -214,7 +214,7 @@ Section: [1.5.1](../01-lexical-structure.md#151-explicit-semicolons), [1.5.2](..
 ```kotlin
 fun main() {
     val a = 1; val b = 2
-    println(a + b);
+    println(a + b);      // prints: 3
     ;
 }
 ```
@@ -366,7 +366,7 @@ import java.util.*
 fun main() {
     val m: Map<String, Int> = mapOf("a" to 1)
     var s: String? = null
-    println("$m $s")
+    println("$m $s")     // prints: {a=1} null
 }
 ```
 
