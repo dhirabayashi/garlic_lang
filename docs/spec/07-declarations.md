@@ -26,7 +26,7 @@ The declarations of the default package cannot be imported by a file of another 
 
 A source file contains top-level classes, interfaces, functions, properties, and tests. Statements at the top level are a compile-time error ([2.2](02-syntax.md#22-source-files)).
 
-Classes are compiled to JVM classes whose names are formed from the package and the class name. Top-level functions and properties are compiled to static members of a class that is generated for each source file. The names of these classes, as seen from Java, are specified in chapter 8.
+Classes are compiled to JVM classes whose names are formed from the package and the class name. Top-level functions and properties are compiled to static members of a class that is generated for each source file. The names of these classes, as seen from Java, are specified in [8.4.1](08-java-interop.md#841-file-classes).
 
 ## 7.2 Scope and name resolution
 
@@ -87,7 +87,7 @@ Within one package, one class, or one block, the following are compile-time erro
 1. two classes or interfaces with the same name
 2. two properties with the same name and the same receiver type, or none
 3. two functions with the same name, the same receiver type or none, and the same parameter types. Parameter names, default values, and return types are not taken into account
-4. two declarations of any kind that have the same JVM signature after erasure ([3.11](03-types.md#311-erasure-and-runtime-types)), such as `fun f(xs: List<Int>)` and `fun f(xs: List<String>)`, or `fun A.f()` and `fun f(a: A)`
+4. two declarations of any kind that have the same JVM signature after erasure ([3.11](03-types.md#311-erasure-and-runtime-types)), such as `fun f(xs: List<Int>)` and `fun f(xs: List<String>)`, or `fun A.f()` and `fun f(a: A)`. The JVM names of functions and accessors are specified in [8.4](08-java-interop.md#84-garlic-declarations-in-java). They can differ from the names in Garlic. Conflicts with inherited members are specified in [8.4.6](08-java-interop.md#846-conflicts-between-jvm-methods)
 
 A function can have the same name as a property or a class. `Int` and `Int32` are different parameter types, and so are `Int` and `Int?`.
 
@@ -244,7 +244,7 @@ Other functions, including the conversions such as `toInt32()`, are not constant
 3. If computing the value would panic, for example because of an overflow or a division by zero, it is a compile-time error.
 4. Because the value is computed at compile time, the name of a constant can be used in an initializer before the constant is declared, as in Kotlin. It is a compile-time error if a constant depends on itself, directly or through other constants.
 
-Constants can be used as arguments of annotations. Their use in other modules is specified in chapter 8.
+Constants can be used as arguments of annotations. Their use in other modules is specified in [8.4.4](08-java-interop.md#844-properties).
 
 ```kotlin
 const val MOD = 998_244_353
@@ -346,7 +346,7 @@ Calls of an open member are dispatched at run time to the override in the class 
 
 An interface has no constructors, no `init` blocks, and no properties with backing fields. Its functions without a body are abstract, and its functions with a body are open, unless they are `private`. `private` members are not open. Its properties are abstract, unless they have a getter with a body.
 
-The default methods of Java interfaces are specified in [8.3.2](08-java-interop.md#832-overriding-java-methods), and the JVM representation of interface members with bodies in chapter 8.
+The default methods of Java interfaces are specified in [8.3.2](08-java-interop.md#832-overriding-java-methods), and the JVM representation of interface members with bodies in [8.4.2](08-java-interop.md#842-classes-and-interfaces).
 
 ## 7.8 Data classes
 
@@ -359,7 +359,7 @@ A data class has the following members, in addition to those it declares. Each i
 | `equals(other: Any?)` | `true` if `other` is a `C`, and each component of `this` is equal to that of `other` by `equals` ([4.6.3](04-conversions.md#463-equals-and-compareto)) |
 | `hashCode()` | a value that is equal for equal instances. The function that computes it is unspecified |
 | `toString()` | `C(p1=v1, p2=v2)`, with the names of the components, and their values converted as in a template ([5.3](05-expressions.md#53-string-templates)) |
-| `componentN()` | the value of the `N`-th component, as an `operator` function ([6.2.4](06-statements.md#624-destructuring)) |
+| `componentN()` | the value of the `N`-th component, as an `operator` function ([6.2.4](06-statements.md#624-destructuring)). It has the visibility of the property |
 | `copy(p1 = …, …)` | a new instance, with the parameters of the primary constructor, each with the current value of the component as its default value. It has the visibility of the primary constructor |
 
 Rules:
@@ -405,7 +405,7 @@ Every enum class `C` has the following members:
 | `C.entries: List<C>` | all the entries, in the order in which they are written |
 | `C.valueOf(name: String): C?` | the entry with the name, or `null` if there is none. Kotlin's `valueOf` throws an exception instead |
 
-Enum classes are compiled to subclasses of `java.lang.Enum` (chapter 8).
+Enum classes are compiled to subclasses of `java.lang.Enum` ([8.4.2](08-java-interop.md#842-classes-and-interfaces)).
 
 ## 7.11 Annotations
 

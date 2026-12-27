@@ -42,6 +42,7 @@ This list names the section that defines each term of the specification. A term 
 | expose | [7.3](07-declarations.md#73-visibility) |  |
 | expression statement | [6.3.1](06-statements.md#631-permitted-expressions) |  |
 | extension function | [7.5.2](07-declarations.md#752-extension-functions) |  |
+| file class | [8.4.1](08-java-interop.md#841-file-classes) |  |
 | final | [7.7.1](07-declarations.md#771-kinds-of-classes) |  |
 | fits | [4.1](04-conversions.md#41-terms) |  |
 | fixed-width | [4.1](04-conversions.md#41-terms) |  |
@@ -57,6 +58,10 @@ This list names the section that defines each term of the specification. A term 
 | iterator | [6.5.1](06-statements.md#651-for) |  |
 | Java declaration | [8.1.1](08-java-interop.md#811-java-declarations) |  |
 | Java getter | [8.2.4](08-java-interop.md#824-getters-and-setters) |  |
+| JVM name | [8.4.3](08-java-interop.md#843-functions-and-constructors) |  |
+| JVM signature | [3.11](03-types.md#311-erasure-and-runtime-types) |  |
+| JVM getter | [8.4.4](08-java-interop.md#844-properties) |  |
+| JVM setter | [8.4.4](08-java-interop.md#844-properties) |  |
 | label | [1.7.3](01-lexical-structure.md#173-labels-and-annotations) |  |
 | label reference | [1.7.3](01-lexical-structure.md#173-labels-and-annotations) |  |
 | line comment | [1.3](01-lexical-structure.md#13-comments) |  |

@@ -435,7 +435,7 @@ Type arguments are not available at run time, except for the element types of ar
 - for `T?`: the erased type of `T`, boxed if `T` is primitive
 - for a function type: the JVM representation of function types (chapter 8)
 
-Two declarations that have the same JVM signature after erasure conflict, even if their Garlic types differ (chapter 7).
+The *JVM signature* of a method consists of its name on the JVM, the erased types of its parameters, and that of its return type. Two declarations that have the same JVM signature after erasure conflict, even if their Garlic types differ (chapter 7).
 
 A type is *runtime-available* if it is one of the following:
 

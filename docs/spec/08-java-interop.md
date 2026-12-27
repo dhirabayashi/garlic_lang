@@ -4,7 +4,7 @@ This chapter specifies how Garlic sees Java declarations, and how Java sees Garl
 
 The following related topics are specified elsewhere: the built-in types and their JVM types (chapter [3](03-types.md)), SAM conversion ([5.14.4](05-expressions.md#5144-sam-conversion)), imports and the default import of `java.lang` ([7.2](07-declarations.md#72-scope-and-name-resolution)), and the conversion of Java exceptions (chapter 9).
 
-This chapter is being written. Only 8.1 to 8.3 are written so far. How Java sees Garlic declarations is to be specified in 8.4.
+This chapter is being written. 8.4 is not complete: how the types of Garlic appear in Java, and how annotations are stored, are still to be specified there.
 
 ## 8.1 Java types in Garlic
 
@@ -340,7 +340,7 @@ class Words : java.util.AbstractList<String>() {
 
 ### 8.3.4 Methods with the same signature
 
-1. If a function or an accessor of a property in a Garlic class or interface is compiled to a JVM method with the same name and the same erased parameter types as a method that the class inherits from a Java class or interface, including a static method but not a method that is not visible, it MUST override that method by the rules above. Otherwise it is a compile-time error. This applies to the methods of `java.lang.Object` as well: a class cannot declare `fun wait()`, `fun wait(n: Int)`, or `fun notify()`.
+1. If a function or an accessor of a property in a Garlic class or interface is compiled to a JVM method with the same name and the same erased parameter types as a method that the class inherits from a Java class or interface, including a static method but not a method that is not visible, it MUST override that method by the rules above, whatever its return type is. Otherwise it is a compile-time error. This applies to the methods of `java.lang.Object` as well: a class cannot declare `fun wait()`, `fun wait(n: Int)`, or `fun notify()`.
 2. Rule 1 does not apply to the methods `finalize()` and `clone()` of `java.lang.Object`. A function `finalize()` without a return value that is not `private` is declared without `override`, and is called by the JVM as in Java. An implementation SHOULD warn about it, because finalization is deprecated.
 3. A class or interface with the supertype `java.lang.Cloneable` has the member `protected open fun clone(): Any`, unless a Java supertype declares a `clone()` that is visible. `super.clone()` calls the method of `java.lang.Object`, which makes a shallow copy.
 4. A property can have the same name as a visible Java field that the class inherits. It does not override the field, but hides it: in the class and its subclasses, the name denotes the property. An implementation SHOULD warn. A Java field does not implement an abstract property.
@@ -348,6 +348,123 @@ class Words : java.util.AbstractList<String>() {
 ```kotlin
 class Buffer(var size: Int) : Cloneable {
     public override fun clone(): Buffer = super.clone() as Buffer
+}
+```
+
+## 8.4 Garlic declarations in Java
+
+This section specifies the JVM classes, methods, and fields that Java code can use. An implementation can generate others, for example for default values and for lambda literals. They are unspecified, and MUST be marked as synthetic or be otherwise inaccessible in Java source code.
+
+This section is being written. How the types of Garlic appear in Java, the annotations for nullness, the checks of arguments that come from Java, and how annotations are stored are still to be specified.
+
+### 8.4.1 File classes
+
+The top-level functions and properties of a source file are static members of a JVM class in the package of the file, the *file class*.
+
+1. The name of the file class is formed from the name of the file without its extension: each character that cannot occur in a Java identifier is replaced by `_`; if the first character cannot begin a Java identifier, `_` is put before it; if the first character is one of `a` to `z`, it is changed to uppercase; and `Garlic` is appended. The functions of `util.gar` are in `UtilGarlic`, and those of `my-util.gar` in `My_utilGarlic`. The extension of source files is not decided yet, and `.gar` is used here only as an example.
+2. The annotation `@file:JvmName("Util")` gives the file class the name `Util` instead ([8.4.5](#845-jvmname-and-jvmoverloads)).
+3. A file without top-level functions and properties has no file class.
+4. It is a compile-time error if two file classes of a module, or a file class and a class, have the same qualified name. This happens, for example, if two files with the same name in different directories have the same package.
+
+### 8.4.2 Classes and interfaces
+
+1. A class or interface is a JVM class or interface with the same name in the package of the file. A nested class is a static nested class, and is named `Outer.Nested` in Java. The names of local classes are unspecified.
+2. A class is `final` in Java unless it is declared `open`, `abstract`, or `sealed`. `abstract` and `sealed` classes are `abstract`. An enum class is `final` unless one of its entries has a class body, and is `abstract` if it has an abstract member, declared or inherited, that it does not implement itself.
+3. A sealed class or interface lists its direct subtypes as its permitted subclasses, so that Java code cannot declare others, and a `switch` in Java can be exhaustive. Java code cannot call the constructors of a sealed class.
+4. A function, a getter, or a setter with a body in an interface is a default method, or a `private` method if it is `private`. Java classes that implement the interface need not override default methods.
+5. An enum class is a Java enum class, and its entries are its enum constants. In Java, it has the methods of every Java enum class: `name()`, `ordinal()`, which returns an `int`, `values()`, and `valueOf(String)`, which throws an exception for an unknown name. `C.entries` is the static method `getEntries()`.
+6. The generated members of a data class ([7.8](07-declarations.md#78-data-classes)) are methods that follow the rules for functions in [8.4.3](#843-functions-and-constructors). A data class is not a Java record.
+
+The visibility in Java is:
+
+| Garlic | Java |
+| --- | --- |
+| `public` | `public` |
+| `protected` | `protected`, which in Java also permits access from the same package |
+| `internal` | `public`. The JVM names of member functions and accessors are changed ([8.4.3](#843-functions-and-constructors)) |
+| `private`, for a member or a nested class | `private` |
+| `private`, for a top-level function or property | `private` in the file class |
+| `private`, for a top-level class | without an access modifier: visible in its package |
+
+### 8.4.3 Functions and constructors
+
+1. A function is a method with the same name. A top-level function is a static method of the file class, and a member is an instance method, which is `final` unless it is open ([7.7.5](07-declarations.md#775-overriding)) or a member of an interface. The type of each parameter is given by the type of the parameter in Garlic: `Int` is `long`, and `Int32` is `int` (chapter [3](03-types.md)).
+2. An extension function has its receiver as the first parameter. `fun String.shout(n: Int)` in `util.gar` is called as `UtilGarlic.shout(s, n)`.
+3. A `vararg` parameter that is the last parameter is a variable arity parameter in Java. Any other `vararg` parameter is an array.
+4. Default values cannot be used from Java: all the arguments are passed, unless the function has `@JvmOverloads` ([8.4.5](#845-jvmname-and-jvmoverloads)). As an exception, if the primary constructor of a class has at least one parameter, has a default value for every parameter, and is not `private`, the class also has a constructor without parameters with the same visibility, as in Kotlin. This does not apply if the class declares such a constructor itself, or if `@JvmOverloads` already generates it.
+5. The *JVM name* of a function is the first of the following that applies. The JVM name of an accessor is determined in the same way, separately for the getter and the setter, from the visibility of the accessor and with the name given by rule 2 of [8.4.4](#844-properties):
+   1. If the function or accessor has the annotation `@JvmName`, the name given there, without any change, even if it is `internal`.
+   2. If it is an `internal` member of a class, its name, followed by `$` and further characters that depend on the module and are otherwise unspecified. A subclass in Java or in another module therefore does not override it by accident. For `internal var name`, the names begin with `getName$` and `setName$`. For a `public` property `name` with `internal set`, they are `getName`, and a name that begins with `setName$`.
+   3. Otherwise, its name. This includes top-level functions and accessors that are `internal`.
+6. An override has a method with its own JVM name. If a function that it overrides, directly or indirectly, has a method with another name or other erased parameter or return types, the override also has a method with that signature, which executes the override, subject to [8.3.3](#833-overriding-members-of-the-java-collections). This applies to accessors too. If a class overrides an `internal` function `f` as a `public` one, or overrides both an `internal` function `f` of its superclass and a function `f` of an interface, Java code can therefore call `f()`, and calls through the superclass also execute the override.
+7. An `inline` function is also a method that Java can call, unless it has a `reified` type parameter. Its body is then not expanded.
+8. A name that is not a Java identifier or is a keyword of Java, such as `` `two words` `` or `` `new` ``, is not changed. Such a function cannot be called in Java source code without `@JvmName`.
+
+### 8.4.4 Properties
+
+1. A property is a *JVM getter* and, for a `var`, a *JVM setter*, which are methods with the same visibility as the accessors, and with the JVM names given by rule 5 of [8.4.3](#843-functions-and-constructors). They are `final`, open, or `abstract` as specified for functions there: Java code can override the getter of an `open val`, but not that of another `val`. They are static methods of the file class for a top-level property, and instance methods for a member. An extension property has its receiver as the first parameter of both.
+2. If the name of the property begins with `is`, followed by a character that is not one of `a` to `z`, the name of the getter is the name of the property, and that of the setter is `set` followed by the rest of the name: `isOpen` has `isOpen()` and `setOpen(…)`. Otherwise the names are `get` and `set` followed by the name of the property, in which the first character is changed to uppercase if it is one of `a` to `z`: `name` has `getName()` and `setName(…)`.
+3. An accessor that is `private` and has no body has no method. A backing field is `private`, and its name is unspecified.
+4. A constant ([7.6.3](07-declarations.md#763-constants)) has no accessors. It is a `static final` field of the file class, with its name and visibility, whose value is recorded as a constant in the class file. The value is copied into the code that uses it, both in Java and in other Garlic modules, so this code MUST be compiled again if the value changes.
+5. Accessors can conflict with functions, as specified in [8.4.6](#846-conflicts-between-jvm-methods).
+
+```kotlin
+// util.gar
+package app
+
+const val LIMIT = 100
+var isOpen = false
+fun String.shout(n: Int): String = this + "!".repeat(n)
+
+class User(val name: String, var age: Int) {
+    var visits = 0
+        private set
+}
+
+// Java:
+//   long n = UtilGarlic.LIMIT;
+//   UtilGarlic.setOpen(true);
+//   String s = UtilGarlic.shout("a", 2);
+//   User u = new User("Ann", 30);
+//   u.setAge(31);
+//   long v = u.getVisits();         // there is no setVisits
+```
+
+### 8.4.5 `@JvmName` and `@JvmOverloads`
+
+`@JvmName(name: String)` and `@JvmOverloads` are built-in annotations, as in Kotlin. They change only what Java sees, and have no effect on Garlic code that uses the declarations, except for conflicts between JVM names.
+
+1. `@JvmName` gives the JVM name of a function, of an accessor, or, as `@file:JvmName`, of the file class. On an accessor, it is written before `get` or `set`. The name MUST NOT be empty or contain any of the characters `.`, `;`, `[`, `/`, `<`, and `>`, as in Kotlin. A name that is not a Java identifier is permitted, but cannot be used in Java source code.
+2. `@JvmName` can be applied to top-level functions and to members of classes that are neither `open`, `abstract`, nor overrides, and to the accessors of such properties. Applying it to a class, a constructor, a property as a whole, a member of an interface, or a local function is a compile-time error.
+3. With `@JvmName`, two functions whose JVM signatures would otherwise be the same can be declared together, such as `fun f(xs: List<Int>)` and `fun f(xs: List<String>)`.
+4. `@JvmOverloads` can be applied to a function or constructor with default values. If `n` parameters have default values, `n` further methods or constructors are generated: the first omits the last parameter that has a default value, the second the last two, and so on. The omitted parameters have their default values. The generated methods have the JVM name and the visibility of the function, and are `final` or static. An implementation SHOULD warn if there are no default values.
+5. Applying `@JvmOverloads` to an abstract function, a member of an interface, or a local function is a compile-time error. The generated methods can conflict with other methods ([8.4.6](#846-conflicts-between-jvm-methods)).
+
+```kotlin
+@JvmOverloads
+fun connect(host: String, port: Int = 80, retry: Boolean = true) { ... }
+// Java: connect(String, long, boolean), connect(String, long), connect(String)
+
+val size: Int
+    @JvmName("count") get() = 3
+```
+
+### 8.4.6 Conflicts between JVM methods
+
+The JVM methods of a declaration are those that the rules above give to it: the method of a function, the accessors of a property, the methods that an override has in addition ([8.4.3](#843-functions-and-constructors)), and those that `@JvmOverloads` generates. Those that every enum class has ([8.4.2](#842-classes-and-interfaces)) belong to the class.
+
+1. Two declarations of one class or of one file class MUST NOT have methods with the same JVM signature ([3.11](03-types.md#311-erasure-and-runtime-types)). A class cannot have both a property `name` of type `String` and a function `getName(): String`.
+2. A JVM method of a declaration in a class or interface MUST NOT have the same name and the same erased parameter types as a method that the class or interface inherits, unless the declaration overrides the declaration of that method ([7.7.5](07-declarations.md#775-overriding), [8.3.2](#832-overriding-java-methods)). This does not depend on whether the inherited method is `final`, on the return types, or on whether the inherited method comes from Garlic or from Java. For Java methods, [8.3.4](#834-methods-with-the-same-signature) gives the details. Methods that are `private` on the JVM are not inherited.
+3. If a class or interface inherits two methods with the same name and the same erased parameter types from different supertypes, it is a compile-time error unless the declarations of the two match each other by the rules for overriding ([7.7.5](07-declarations.md#775-overriding), [8.3.2](#832-overriding-java-methods)), whether or not they are open. The class need not declare such a member itself. A function `getSize()` of a superclass can therefore implement a function `getSize()` of an interface, even if it is not open. The error happens, for example, if one supertype has a function `getSize()` and another a property `size`.
+
+Without rules 2 and 3, a function could replace the getter of an unrelated property, or the reverse, on the JVM. The return types do not matter there, because Java treats a method in a subclass with the same name and parameters as an override. For this reason a class cannot have a property `` `class` ``: `getClass()` is a method of `java.lang.Object`.
+
+```kotlin
+open class Base {
+    open fun getSize(): Int = 1
+}
+class Child : Base() {
+    val size: Int = 2          // error: the getter would override Base.getSize on the JVM
 }
 ```
 
@@ -365,5 +482,9 @@ class Buffer(var size: Int) : Cloneable {
 | `java.util.List<String>` for a Java parameter `List<String>` without annotations | accepted, because the type argument is a platform type | accepted, although the parameter is a `java.util.List<String?>?` |
 | parameter of an override of a Java method without annotations | nullable or non-null, as declared | the same. For a supertype `Consumer<String?>`, `String` is permitted too |
 | return type `String` of an abstract function, implemented by an inherited Java method without annotations | accepted | compile-time error: the class must override the method |
+| class of the top-level declarations of `util.kt` or `util.gar` | `UtilKt` | `UtilGarlic` |
+| a member with the JVM name and parameter types of an inherited method, but another return type, such as a property `` `class` `` | permitted | compile-time error |
+| inheriting a function `getSize()` with an implementation and a property `size` from different supertypes | not always reported | compile-time error |
+| annotations for Java | `@JvmName`, `@JvmOverloads`, `@JvmField`, `@JvmStatic`, `@Throws`, and others | `@JvmName` and `@JvmOverloads` |
 | `wait` and `notify` | through a cast to `java.lang.Object` | not available |
 | `valueOf` of a Java enum class | throws an exception for an unknown name | returns `null` |
