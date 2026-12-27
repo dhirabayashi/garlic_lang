@@ -2,7 +2,7 @@
 
 These cases check the rules of [chapter 8](../08-java-interop.md). Each case is also checked against the other chapters, so that a case that is accepted is a valid program. See [README.md](README.md) for the format, including the Java files of a case.
 
-No case depends on the parts of 8.4 that are not written yet, or on chapter 9, except that a panic ends the program.
+No case depends on chapter 9, except that a panic ends the program, and that Java code can catch it as a `Throwable`.
 
 ## 8.1 Java types in Garlic
 
@@ -4666,6 +4666,1038 @@ interface A : HasFunction, HasProperty         // error: getSize() is a function
 class B : Base(), HasDefault                   // error: getSize() is a function and a getter
 ```
 
+### types-in-java
+
+Section: [8.4.7](../08-java-interop.md#847-types-in-java), the table.
+
+```kotlin
+fun boxed(n: Int?): Int32? = null
+fun arrays(a: Array<Int>, b: Array<Int?>, c: Array<String>): Array<Array<Int32>> = Array<Array<Int32>>(2) { Array<Int32>(1) }
+fun any(x: Any): String = x.toString()
+fun ids(m: java.util.Map<String, Int>): Int32 = m.size()
+fun <T : Comparable<T>> larger(a: T, b: T): T = if a.compareTo(b) < 0 { b } else { a }
+fun done(): Unit { }
+val unit: Unit = Unit
+fun never(): Nothing = panic("never")
+```
+
+```java
+// file: Test.java
+public class Test {
+    public static void main(String[] args) throws Exception {
+        Integer a = CaseGarlic.boxed(5L);
+        int[][] b = CaseGarlic.arrays(new long[] { 1 }, new Long[] { 2L }, new String[] { "s" });
+        java.util.Map<String, Long> m = new java.util.HashMap<>();
+        m.put("k", 7L);
+        System.out.println(CaseGarlic.class.getMethod("done").getReturnType() == void.class);  // prints: true
+        System.out.println(CaseGarlic.getUnit() != null);      // prints: true
+        System.out.println(CaseGarlic.class.getMethod("never").getReturnType() == Void.class); // prints: true
+        System.out.println(a);                         // prints: null
+        System.out.println(b.length);                  // prints: 2
+        System.out.println(CaseGarlic.any(3L));        // prints: 3
+        System.out.println(CaseGarlic.ids(m));         // prints: 1
+        System.out.println(CaseGarlic.larger("a", "b"));       // prints: b
+    }
+}
+```
+
+### function-types-in-java
+
+Section: [8.4.7](../08-java-interop.md#847-types-in-java), rules 1 and 2. The result of a function that returns `Unit` can be `null`.
+
+```kotlin
+fun apply(f: (Int, String) -> String): String = f(3, "a")
+fun build(f: String.(Int32) -> Boolean): Boolean = "abc".f(2)
+fun each(f: (String) -> Unit) {
+    val u: Any = f("x")
+    println(u == Unit)
+}
+fun length(): (String) -> Int32 = { s -> s.length.toInt32() }
+```
+
+```java
+// file: Test.java
+public class Test {
+    public static void main(String[] args) {
+        System.out.println(CaseGarlic.apply((n, s) -> s + (n + 1L)));  // prints: a4
+        System.out.println(CaseGarlic.build((s, n) -> s.length() > n));        // prints: true
+        CaseGarlic.each(s -> { System.out.println(s); return null; });         // prints: x | true
+        System.out.println(CaseGarlic.length().invoke("four"));        // prints: 4
+    }
+}
+```
+
+### unit-functions-need-a-result-in-java
+
+Section: [8.4.7](../08-java-interop.md#847-types-in-java), rule 2.
+
+```kotlin
+fun each(f: (String) -> Unit) { f("x") }
+```
+
+```java
+// file: Use.java
+public class Use {
+    void use() {
+        CaseGarlic.each(s -> { return null; });
+        CaseGarlic.each(s -> { });                     // error: no value is returned
+    }
+}
+```
+
+### wildcards-of-java-parameters
+
+Section: [8.4.7](../08-java-interop.md#847-types-in-java), rules 3 to 5.
+
+```kotlin
+package app
+
+interface Source<out T>
+interface Sink<in T>
+class Cell<T>
+class Only<out T>
+open class Animal
+class Cat : Animal()
+enum class Size { S }
+
+fun a(x: Source<Animal>) { }
+fun b(x: Source<Cat>) { }
+fun c(x: Source<String>) { }
+fun d(x: Source<Size>) { }
+fun e(x: Sink<Cat>) { }
+fun f(x: Sink<Any>) { }
+fun g(x: Cell<Source<Animal>>) { }
+fun h(x: Source<Cell<Animal>>) { }
+fun i(x: Source<Only<Animal>>) { }
+fun j(x: Source<Only<Cat>>) { }
+fun k(x: Cell<out Animal>) { }
+fun l(x: Cell<*>) { }
+fun m(x: Cell<Sink<Source<Animal>>>) { }
+fun n(x: Source<Array<out Animal>>) { }
+fun o(x: Array<out Source<Animal>>) { }
+fun p(x: Array<Source<Animal>>) { }
+fun q(x: Source<Cell<out Cat>>) { }
+fun r(vararg x: Source<Animal>) { }
+fun s(x: Source<out Cat>) { }
+fun t(x: Sink<Nothing>) { }
+fun u(x: Source<Array<*>>) { }
+fun v(x: Source<Cell<in Any>>) { }
+```
+
+```java
+// file: Test.java
+import app.CaseGarlic;
+import java.lang.reflect.Method;
+
+public class Test {
+    public static void main(String[] args) throws Exception {
+        for (String n : "a b c d e f g h i j k l m n o p q r s t u v".split(" ")) {
+            for (Method m : CaseGarlic.class.getDeclaredMethods()) {
+                if (m.getName().equals(n)) { System.out.println(n + " " + m.getGenericParameterTypes()[0].getTypeName().replaceAll("(app|java\\.lang)\\.", "")); }
+            }
+        }                                              // prints: a Source<? extends Animal> | b Source<Cat> | c Source<String> | d Source<? extends Size> | e Sink<? super Cat> | f Sink<Object> | g Cell<Source<Animal>> | h Source<Cell<Animal>> | i Source<? extends Only<? extends Animal>> | j Source<Only<Cat>> | k Cell<? extends Animal> | l Cell<?> | m Cell<Sink<Source<? extends Animal>>> | n Source<? extends Animal[]> | o Source<? extends Animal>[] | p Source<Animal>[] | q Source<Cell<? extends Cat>> | r Source<? extends Animal>[] | s Source<Cat> | t Sink<?> | u Source<? extends Object[]> | v Source<Cell<? super Object>>
+    }
+}
+```
+
+### wildcards-of-java-results
+
+Section: [8.4.7](../08-java-interop.md#847-types-in-java), rules 3 to 5.
+
+```kotlin
+package app
+
+open class Source<out T>
+open class Sink<in T>
+class Cell<T>
+open class Animal
+
+fun a(): Source<Animal>? = null
+fun b(): Cell<out Animal>? = null
+fun c(): Sink<Source<Animal>>? = null
+fun d(): Cell<in Source<Animal>>? = null
+fun e(): Sink<Sink<Animal>>? = null
+fun f(): Array<out Source<Animal>>? = null
+fun g(): Source<out Animal>? = null
+
+class Farm : Source<Source<Animal>>()
+class Pen<T : Source<Animal>>
+```
+
+```java
+// file: Test.java
+import app.CaseGarlic;
+import java.lang.reflect.Method;
+
+public class Test {
+    public static void main(String[] args) throws Exception {
+        for (String n : "a b c d e f g".split(" ")) {
+            for (Method m : CaseGarlic.class.getDeclaredMethods()) {
+                if (m.getName().equals(n)) { System.out.println(n + " " + m.getGenericReturnType().getTypeName().replaceAll("(app|java\\.lang)\\.", "")); }
+            }
+        }                                              // prints: a Source<Animal> | b Cell<? extends Animal> | c Sink<Source<? extends Animal>> | d Cell<? super Source<? extends Animal>> | e Sink<Sink<? super Animal>> | f Source<Animal>[] | g Source<Animal>
+        System.out.println(app.Farm.class.getGenericSuperclass());     // prints: app.Source<app.Source<? extends app.Animal>>
+        System.out.println(app.Pen.class.getTypeParameters()[0].getBounds()[0]);       // prints: app.Source<? extends app.Animal>
+    }
+}
+```
+
+### nullness-in-class-files
+
+Section: [8.4.8](../08-java-interop.md#848-nullness-in-class-files), rules 1 to 3. `@Nullable` is found by reflection on the types.
+
+```kotlin
+class Box<T, S : Any>(val value: T?, val name: String) {
+    var title: String? = null
+    fun <U, Q : U> both(u: U, q: Q) { }
+    fun find(xs: Array<String?>, ys: java.util.List<String?>?): String? = null
+    class Inner
+}
+
+fun top(): String = ""
+```
+
+```java
+// file: Test.java
+import java.lang.reflect.AnnotatedArrayType;
+import java.lang.reflect.AnnotatedParameterizedType;
+import java.lang.reflect.AnnotatedType;
+import java.lang.reflect.Method;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
+
+public class Test {
+    public static void main(String[] args) throws Exception {
+        Method find = Box.class.getMethod("find", String[].class, java.util.List.class);
+        System.out.println(Box.class.isAnnotationPresent(NullMarked.class));   // prints: true
+        System.out.println(Box.Inner.class.isAnnotationPresent(NullMarked.class));     // prints: false
+        System.out.println(CaseGarlic.class.isAnnotationPresent(NullMarked.class));    // prints: true
+        System.out.println(nullable(find.getAnnotatedReturnType()));   // prints: true
+        AnnotatedArrayType xs = (AnnotatedArrayType) find.getAnnotatedParameterTypes()[0];
+        System.out.println(nullable(xs));              // prints: false
+        System.out.println(nullable(xs.getAnnotatedGenericComponentType()));   // prints: true
+        AnnotatedParameterizedType ys = (AnnotatedParameterizedType) find.getAnnotatedParameterTypes()[1];
+        System.out.println(nullable(ys));              // prints: true
+        System.out.println(nullable(ys.getAnnotatedActualTypeArguments()[0])); // prints: true
+        System.out.println(nullable(Box.class.getMethod("getValue").getAnnotatedReturnType()));        // prints: true
+        System.out.println(nullable(Box.class.getMethod("getName").getAnnotatedReturnType()));         // prints: false
+        System.out.println(nullable(Box.class.getTypeParameters()[0].getAnnotatedBounds()[0]));        // prints: true
+        System.out.println(nullable(Box.class.getTypeParameters()[1].getAnnotatedBounds()[0]));        // prints: false
+        System.out.println(nullable(Box.class.getMethod("setTitle", String.class).getAnnotatedParameterTypes()[0]));   // prints: true
+        Method both = Box.class.getMethod("both", Object.class, Object.class);
+        System.out.println(nullable(both.getAnnotatedParameterTypes()[0]));    // prints: false
+        System.out.println(nullable(both.getTypeParameters()[0].getAnnotatedBounds()[0]));     // prints: true
+        System.out.println(nullable(both.getTypeParameters()[1].getAnnotatedBounds()[0]));     // prints: false
+    }
+    static boolean nullable(AnnotatedType t) { return t.isAnnotationPresent(Nullable.class); }
+}
+```
+
+### null-marked-in-garlic-code
+
+Section: [8.4.8](../08-java-interop.md#848-nullness-in-class-files), rule 5.
+
+```java
+// file: org/jetbrains/annotations/Nullable.java
+package org.jetbrains.annotations;
+
+public @interface Nullable { }
+```
+
+```kotlin
+import org.jetbrains.annotations.Nullable
+import org.jspecify.annotations.NullMarked
+import org.jspecify.annotations.NullUnmarked
+
+@NullMarked                            // error: not permitted in Garlic
+class A
+
+@NullUnmarked                          // error: not permitted in Garlic
+fun f(s: String) { }
+
+@Nullable                              // error: not permitted in Garlic
+fun g(): String = ""
+```
+
+### null-arguments-from-java
+
+Section: [8.4.9](../08-java-interop.md#849-null-checks-of-arguments), rules 1 and 4.
+
+```kotlin
+class A(val name: String) {
+    constructor(first: String, last: String) : this("x")
+    var title: String = ""
+    fun take(s: String, t: String?) { }
+    fun <T> loose(x: T) { }
+    fun <T : Any> strict(x: T) { }
+    fun <S, Q : S> bounded(x: Q) { }
+}
+
+private class Hidden : Task { override fun run(s: String) { } }
+interface Task { fun run(s: String) }
+fun hidden(): Task = Hidden()
+
+fun String.ext() { }
+fun elements(a: Array<String>, xs: java.util.List<String>) { }
+internal class Inside { fun f(s: String) { } }
+internal fun inside(s: String) { }
+inline fun expanded(s: String) { }
+```
+
+```java
+// file: Test.java
+public class Test {
+    public static void main(String[] args) {
+        A a = new A("a");
+        check("constructor", () -> new A(null));       // prints: constructor panicked
+        check("secondary", () -> new A("a", null));    // prints: secondary panicked
+        check("internal class", () -> new Inside().f(null));   // prints: internal class panicked
+        check("Q : S", () -> a.bounded(null));         // prints: Q : S returned
+        check("setter", () -> a.setTitle(null));       // prints: setter panicked
+        check("non-null", () -> a.take(null, "t"));    // prints: non-null panicked
+        check("nullable", () -> a.take("s", null));    // prints: nullable returned
+        check("T", () -> a.loose(null));               // prints: T returned
+        check("T : Any", () -> a.strict(null));        // prints: T : Any panicked
+        check("private class", () -> CaseGarlic.hidden().run(null));   // prints: private class panicked
+        check("receiver", () -> CaseGarlic.ext(null)); // prints: receiver panicked
+        check("array", () -> CaseGarlic.elements(null, java.util.List.of()));          // prints: array panicked
+        check("elements", () -> CaseGarlic.elements(new String[1], java.util.Arrays.asList((String) null)));   // prints: elements returned
+        check("internal", () -> CaseGarlic.inside(null));      // prints: internal panicked
+        check("inline", () -> CaseGarlic.expanded(null));      // prints: inline panicked
+    }
+    static void check(String name, Runnable r) {
+        try {
+            r.run();
+            System.out.println(name + " returned");
+        } catch (Throwable e) {
+            System.out.println(name + " panicked");
+        }
+    }
+}
+```
+
+### null-is-checked-first
+
+Section: [8.4.9](../08-java-interop.md#849-null-checks-of-arguments), rule 1. Nothing is printed by the superclass or by the default value.
+
+```kotlin
+open class Base(s: String) {
+    init { println("base") }
+}
+class Derived(a: String, b: String) : Base(a)
+
+fun side(): Int {
+    println("default")
+    return 1
+}
+@JvmOverloads
+fun f(s: String, n: Int = side()) { }
+```
+
+```java
+// file: Test.java
+public class Test {
+    public static void main(String[] args) {
+        check("constructor", () -> new Derived("a", null));    // prints: constructor panicked
+        check("default", () -> CaseGarlic.f(null));    // prints: default panicked
+    }
+    static void check(String name, Runnable r) {
+        try {
+            r.run();
+            System.out.println(name + " returned");
+        } catch (Throwable e) {
+            System.out.println(name + " panicked");
+        }
+    }
+}
+```
+
+### null-arguments-of-function-values
+
+Section: [8.4.9](../08-java-interop.md#849-null-checks-of-arguments), rules 2 and 3.
+
+```kotlin
+fun text(): (String) -> Unit = { s -> }
+fun number(): (Int) -> Unit = { n -> }
+private fun hidden(s: String) { }
+fun reference(): (String) -> Unit = ::hidden
+fun maybe(): (Int?) -> Unit = { n -> }
+```
+
+```java
+// file: Test.java
+public class Test {
+    public static void main(String[] args) {
+        check("text", () -> CaseGarlic.text().invoke(null));   // prints: text panicked
+        check("number", () -> CaseGarlic.number().invoke(null));       // prints: number panicked
+        check("reference", () -> CaseGarlic.reference().invoke(null)); // prints: reference panicked
+        check("maybe", () -> CaseGarlic.maybe().invoke(null)); // prints: maybe returned
+    }
+    static void check(String name, Runnable r) {
+        try {
+            r.run();
+            System.out.println(name + " returned");
+        } catch (Throwable e) {
+            System.out.println(name + " panicked");
+        }
+    }
+}
+```
+
+### null-results-from-java-overrides
+
+Section: [8.4.9](../08-java-interop.md#849-null-checks-of-arguments), rule 5. The values are not checked, in spite of their types.
+
+```kotlin
+interface HasName {
+    val tag: String
+    fun name(): String
+}
+
+fun show(h: HasName, f: (Int) -> String) {
+    val s: String = h.name()
+    val t: String = h.tag
+    val u: String = f(1)
+    println("$s $t $u")
+}
+fun count(f: () -> Int): Int = f()
+fun stop(f: () -> Nothing) {
+    f()
+}
+```
+
+```java
+// file: Names.java
+public class Names implements HasName {
+    @Override public String name() { return null; }
+    @Override public String getTag() { return null; }
+}
+```
+
+```java
+// file: Test.java
+public class Test {
+    public static void main(String[] args) {
+        CaseGarlic.show(new Names(), n -> null);       // prints: null null null
+        check("primitive", () -> CaseGarlic.count(() -> null));        // prints: primitive panicked
+        check("Nothing", () -> CaseGarlic.stop(() -> null));   // prints: Nothing panicked
+    }
+    static void check(String name, Runnable r) {
+        try {
+            r.run();
+            System.out.println(name + " returned");
+        } catch (Throwable e) {
+            System.out.println(name + " panicked");
+        }
+    }
+}
+```
+
+### member-of-a-null-result-from-java
+
+Section: [8.4.9](../08-java-interop.md#849-null-checks-of-arguments), rule 6.
+
+```kotlin
+interface HasName {
+    val tag: String
+    fun name(): String
+}
+
+fun size(h: HasName): Int = h.name().length
+```
+
+```java
+// file: Names.java
+public class Names implements HasName {
+    @Override public String name() { return null; }
+    @Override public String getTag() { return null; }
+}
+```
+
+```java
+// file: Test.java
+public class Test {
+    public static void main(String[] args) {
+        System.out.println(CaseGarlic.size(new Names()));      // panics
+    }
+}
+```
+
+### annotations-on-declarations
+
+Section: [8.4.10](../08-java-interop.md#8410-annotations-in-class-files), the table, and the retention.
+
+```java
+// file: p/Everywhere.java
+package p;
+
+import java.lang.annotation.*;
+
+@Retention(RetentionPolicy.RUNTIME)
+public @interface Everywhere { }
+```
+
+```java
+// file: p/InSource.java
+package p;
+
+import java.lang.annotation.*;
+
+@Retention(RetentionPolicy.SOURCE)
+public @interface InSource { }
+```
+
+```java
+// file: p/OnTypeParameter.java
+package p;
+
+import java.lang.annotation.*;
+
+@Retention(RetentionPolicy.RUNTIME)
+@Target(ElementType.TYPE_PARAMETER)
+public @interface OnTypeParameter { }
+```
+
+```java
+// file: p/OnType.java
+package p;
+
+import java.lang.annotation.*;
+
+@Retention(RetentionPolicy.RUNTIME)
+@Target(ElementType.TYPE)
+public @interface OnType { }
+```
+
+```java
+// file: p/InClassFile.java
+package p;
+
+import java.lang.annotation.*;
+
+@Retention(RetentionPolicy.CLASS)
+public @interface InClassFile { }
+```
+
+```kotlin
+@file:OnType
+
+import p.Everywhere
+import p.InClassFile
+import p.InSource
+import p.OnType
+import p.OnTypeParameter
+
+@Everywhere
+class A<@OnTypeParameter T> @Everywhere constructor(@Everywhere n: Int) {
+    @Everywhere @InClassFile @InSource
+    fun f() { }
+    val v: Int
+        @Everywhere get() = 1
+}
+
+@Everywhere
+enum class E { @Everywhere X }
+
+@OnType
+interface I
+
+@Everywhere
+const val LIMIT = 1
+
+fun local(): Int {
+    @Everywhere
+    val x = 1
+    return x
+}
+```
+
+```java
+// file: Test.java
+import java.lang.reflect.AnnotatedElement;
+import p.Everywhere;
+import p.InClassFile;
+import p.OnType;
+import p.OnTypeParameter;
+
+public class Test {
+    public static void main(String[] args) throws Exception {
+        System.out.println(has(A.class));              // prints: true
+        System.out.println(has(A.class.getConstructor(long.class)));   // prints: true
+        System.out.println(has(A.class.getConstructor(long.class).getParameters()[0]));        // prints: true
+        System.out.println(has(A.class.getMethod("f")));       // prints: true
+        System.out.println(A.class.getMethod("f").isAnnotationPresent(InClassFile.class));     // prints: false
+        String bytes = new String(A.class.getResourceAsStream("A.class").readAllBytes(), "ISO-8859-1");
+        System.out.println(bytes.contains("p/InClassFile") + " " + bytes.contains("p/InSource"));      // prints: true false
+        System.out.println(A.class.getTypeParameters()[0].isAnnotationPresent(OnTypeParameter.class)); // prints: true
+        System.out.println(CaseGarlic.class.isAnnotationPresent(OnType.class));        // prints: true
+        System.out.println(has(CaseGarlic.class.getField("LIMIT")));   // prints: true
+        System.out.println(has(A.class.getMethod("getV")));    // prints: true
+        System.out.println(has(E.class.getField("X")));        // prints: true
+        System.out.println(I.class.isAnnotationPresent(OnType.class));         // prints: true
+    }
+    static boolean has(AnnotatedElement e) { return e.isAnnotationPresent(Everywhere.class); }
+}
+```
+
+### annotations-on-properties
+
+Section: [8.4.10](../08-java-interop.md#8410-annotations-in-class-files), rules 1 and 2.
+
+```java
+// file: p/Everywhere.java
+package p;
+
+import java.lang.annotation.*;
+
+@Retention(RetentionPolicy.RUNTIME)
+public @interface Everywhere { }
+```
+
+```java
+// file: p/OnField.java
+package p;
+
+import java.lang.annotation.*;
+
+@Retention(RetentionPolicy.RUNTIME)
+@Target(ElementType.FIELD)
+public @interface OnField { }
+```
+
+```java
+// file: p/OnFieldOrMethod.java
+package p;
+
+import java.lang.annotation.*;
+
+@Retention(RetentionPolicy.RUNTIME)
+@Target({ ElementType.FIELD, ElementType.METHOD })
+public @interface OnFieldOrMethod { }
+```
+
+```java
+// file: p/OnParameter.java
+package p;
+
+import java.lang.annotation.*;
+
+@Retention(RetentionPolicy.RUNTIME)
+@Target(ElementType.PARAMETER)
+public @interface OnParameter { }
+```
+
+```kotlin
+import p.Everywhere
+import p.OnField
+import p.OnFieldOrMethod
+import p.OnParameter
+
+class A(@Everywhere val a: Int, @OnField val b: Int, @OnParameter val c: Int) {
+    @Everywhere
+    val d: Int = 1
+    @OnFieldOrMethod
+    val e: Int get() = 1
+    val f: Int = 1
+        @Everywhere get
+}
+```
+
+```java
+// file: Test.java
+import java.lang.annotation.Annotation;
+import java.lang.reflect.Field;
+import java.lang.reflect.Parameter;
+import p.*;
+
+public class Test {
+    public static void main(String[] args) throws Exception {
+        Parameter[] ps = A.class.getConstructor(long.class, long.class, long.class).getParameters();
+        System.out.println(ps[0].getAnnotations().length + " " + fields(Everywhere.class));    // prints: 1 2
+        System.out.println(ps[1].getAnnotations().length + " " + fields(OnField.class));       // prints: 0 1
+        System.out.println(ps[2].getAnnotations().length + " " + fields(OnParameter.class));   // prints: 1 0
+        System.out.println(A.class.getMethod("getD").getAnnotations().length);         // prints: 0
+        System.out.println(A.class.getMethod("getE").isAnnotationPresent(OnFieldOrMethod.class));      // prints: true
+        System.out.println(A.class.getMethod("getF").isAnnotationPresent(Everywhere.class));   // prints: true
+    }
+    static int fields(Class<? extends Annotation> c) {
+        int n = 0;
+        for (Field f : A.class.getDeclaredFields()) {
+            if (f.isAnnotationPresent(c)) { n++; }
+        }
+        return n;
+    }
+}
+```
+
+### annotations-that-are-not-applicable
+
+Section: [8.4.10](../08-java-interop.md#8410-annotations-in-class-files), the table and rule 1.
+
+```java
+// file: p/Everywhere.java
+package p;
+
+import java.lang.annotation.*;
+
+@Retention(RetentionPolicy.RUNTIME)
+public @interface Everywhere { }
+```
+
+```java
+// file: p/OnField.java
+package p;
+
+import java.lang.annotation.*;
+
+@Retention(RetentionPolicy.RUNTIME)
+@Target(ElementType.FIELD)
+public @interface OnField { }
+```
+
+```java
+// file: p/OnMethod.java
+package p;
+
+import java.lang.annotation.*;
+
+@Retention(RetentionPolicy.RUNTIME)
+@Target(ElementType.METHOD)
+public @interface OnMethod { }
+```
+
+```java
+// file: p/OnParameter.java
+package p;
+
+import java.lang.annotation.*;
+
+@Retention(RetentionPolicy.RUNTIME)
+@Target(ElementType.PARAMETER)
+public @interface OnParameter { }
+```
+
+```java
+// file: p/OnType.java
+package p;
+
+import java.lang.annotation.*;
+
+@Retention(RetentionPolicy.RUNTIME)
+@Target(ElementType.TYPE)
+public @interface OnType { }
+```
+
+```java
+// file: p/OnTypeUse.java
+package p;
+
+import java.lang.annotation.*;
+
+@Retention(RetentionPolicy.RUNTIME)
+@Target(ElementType.TYPE_USE)
+public @interface OnTypeUse { }
+```
+
+```kotlin
+@file:Everywhere                       // error: it does not name TYPE
+
+import p.Everywhere
+import p.OnField
+import p.OnMethod
+import p.OnParameter
+import p.OnType
+import p.OnTypeUse
+
+@OnMethod                              // error: a class
+class A(
+    @OnMethod val a: Int,              // error: there is a field, and METHOD is for the getter
+    @OnField n: Int                    // error: a parameter that is not a property
+) {
+    @OnType                            // error: a function
+    fun f() { }
+    @OnParameter                       // error: not declared in the primary constructor
+    val b: Int = 1
+    var d: Int = 1
+        @OnField get                   // error: an accessor
+    @OnField constructor() : this(1, 1)        // error: a constructor
+    @OnField                           // error: the property has no field
+    val c: Int get() = 1
+}
+
+enum class E {
+    @OnMethod X                        // error: an enum entry
+}
+
+fun local() {
+    @OnField                           // error: a local variable
+    val x = 1
+    println(x)
+}
+
+fun g(@OnTypeUse s: String) { }        // error: annotations on types are not part of Garlic
+fun <@Everywhere T> h(x: T) { }        // error: it does not name TYPE_PARAMETER
+```
+
+### annotations-on-generated-methods
+
+Section: [8.4.10](../08-java-interop.md#8410-annotations-in-class-files), rule 3, and repeated annotations.
+
+```java
+// file: p/Everywhere.java
+package p;
+
+import java.lang.annotation.*;
+
+@Retention(RetentionPolicy.RUNTIME)
+public @interface Everywhere { }
+```
+
+```java
+// file: p/Tag.java
+package p;
+
+import java.lang.annotation.*;
+
+@Retention(RetentionPolicy.RUNTIME)
+@Repeatable(Tag.List.class)
+public @interface Tag {
+    String value();
+    @Retention(RetentionPolicy.RUNTIME)
+    @interface List { Tag[] value(); }
+}
+```
+
+```kotlin
+import p.Everywhere
+import p.Tag
+
+@Everywhere
+@JvmOverloads
+fun f(@Everywhere a: Int, b: Int = 1) { }
+
+interface Taker<T> { fun take(x: T) }
+class Longs : Taker<Int> {
+    @Everywhere
+    override fun take(@Everywhere x: Int) { }
+}
+class N @Everywhere constructor(val n: Int = 1)
+
+data class D(@Everywhere val a: Int)
+
+@Tag("x") @Tag("y")
+class R
+```
+
+```java
+// file: Test.java
+import java.lang.reflect.AnnotatedElement;
+import p.Everywhere;
+import p.Tag;
+
+public class Test {
+    public static void main(String[] args) throws Exception {
+        System.out.println(has(CaseGarlic.class.getMethod("f", long.class)));  // prints: true
+        System.out.println(has(CaseGarlic.class.getMethod("f", long.class).getParameters()[0]));       // prints: true
+        System.out.println(has(D.class.getMethod("copy", long.class).getParameters()[0]));     // prints: true
+        System.out.println(has(Longs.class.getMethod("take", Object.class)));  // prints: true
+        System.out.println(has(Longs.class.getMethod("take", Object.class).getParameters()[0]));       // prints: true
+        System.out.println(has(N.class.getConstructor()));     // prints: true
+        System.out.println(R.class.getAnnotationsByType(Tag.class).length);    // prints: 2
+    }
+    static boolean has(AnnotatedElement e) { return e.isAnnotationPresent(Everywhere.class); }
+}
+```
+
+### primitive-results-of-overrides-in-java
+
+Section: [8.4.7](../08-java-interop.md#847-types-in-java), rule 6. A class in Java can extend a class whose override returns an `Int`.
+
+```kotlin
+interface Source<out T> { fun next(): T }
+open class Ones : Source<Int> { override fun next(): Int = 1 }
+open class Base { open fun k(): Any = "b" }
+open class Num : Base() { override fun k(): Int = 2 }
+fun read(s: Source<Int>): Int = s.next()
+```
+
+```java
+// file: Twos.java
+public class Twos extends Ones {
+    @Override public Long next() { return super.next() + 1; }
+}
+```
+
+```java
+// file: Test.java
+public class Test {
+    public static void main(String[] args) throws Exception {
+        System.out.println(CaseGarlic.read(new Twos()));       // prints: 2
+        System.out.println(Ones.class.getMethod("next").getReturnType() == Long.class);        // prints: true
+        System.out.println(Num.class.getMethod("k").getReturnType() == Long.class);    // prints: true
+    }
+}
+```
+
+### unit-results-of-overrides-in-java
+
+Section: [8.4.7](../08-java-interop.md#847-types-in-java), the table. The further method returns the `Unit` object.
+
+```kotlin
+interface Source<out T> { fun next(): T }
+class Done : Source<Unit> { override fun next() { println("next") } }
+open class Base { open fun k(): Any = "b" }
+class Quiet : Base() { override fun k() { } }
+```
+
+```java
+// file: Test.java
+public class Test {
+    public static void main(String[] args) {
+        Source<?> s = new Done();
+        System.out.println(s.next() == null);          // prints: next | false
+        Base b = new Quiet();
+        System.out.println(b.k() == s.next());         // prints: next | true
+    }
+}
+```
+
+### null-for-a-primitive-result-that-is-not-used
+
+Section: [8.4.9](../08-java-interop.md#849-null-checks-of-arguments), rule 5. The type after substitution counts.
+
+```kotlin
+interface Source<out T> { fun next(): T }
+fun drop(s: Source<Int>) { s.next() }
+fun asAny(s: Source<Int>) {
+    val a: Any = s.next()
+    println(a)
+}
+fun maybe(s: Source<Int?>) { println(s.next()) }
+fun unit(s: Source<Unit>) {
+    val a: Any = s.next()
+    println(a == Unit)
+}
+```
+
+```java
+// file: Test.java
+public class Test {
+    public static void main(String[] args) {
+        check("unused", () -> CaseGarlic.drop(() -> null));    // prints: unused panicked
+        check("Any", () -> CaseGarlic.asAny(() -> null));      // prints: Any panicked
+        check("Int?", () -> CaseGarlic.maybe(() -> null));     // prints: null | Int? returned
+        check("Unit", () -> CaseGarlic.unit(() -> null));      // prints: true | Unit returned
+    }
+    static void check(String name, Runnable r) {
+        try {
+            r.run();
+            System.out.println(name + " returned");
+        } catch (Throwable e) {
+            System.out.println(name + " panicked");
+        }
+    }
+}
+```
+
+### null-in-spite-of-a-non-null-type
+
+Section: [8.4.9](../08-java-interop.md#849-null-checks-of-arguments), rules 1, 4, and 5, and 5.4.3 and 5.4.4.
+
+```kotlin
+interface HasName { fun name(): String }
+class Holder<T>(val v: T)
+
+fun side(): Int {
+    println("default")
+    return 1
+}
+fun take(s: String, n: Int = side()) { }
+inline fun expanded(s: String) { }
+
+fun held(h: Holder<String>) {
+    val s: String = h.v
+    println(s)
+}
+fun passed(h: HasName) { take(h.name()) }
+fun inlined(h: HasName) { expanded(h.name()) }
+fun asserted(h: HasName) {
+    val s = h.name()!!
+    println(s)
+}
+fun replaced(h: HasName) { println(h.name() ?: "right") }
+```
+
+```java
+// file: Test.java
+public class Test {
+    public static void main(String[] args) {
+        HasName h = () -> null;
+        check("type parameter", () -> CaseGarlic.held(new Holder<String>(null)));      // prints: null | type parameter returned
+        check("argument", () -> CaseGarlic.passed(h)); // prints: default | argument panicked
+        check("inline", () -> CaseGarlic.inlined(h));  // prints: inline returned
+        check("!!", () -> CaseGarlic.asserted(h));     // prints: !! panicked
+        check("?:", () -> CaseGarlic.replaced(h));     // prints: right | ?: returned
+    }
+    static void check(String name, Runnable r) {
+        try {
+            r.run();
+            System.out.println(name + " returned");
+        } catch (Throwable e) {
+            System.out.println(name + " panicked");
+        }
+    }
+}
+```
+
+### null-argument-of-contains-in-a-list-of-numbers
+
+Section: [8.4.9](../08-java-interop.md#849-null-checks-of-arguments): [8.3.3](../08-java-interop.md#833-overriding-members-of-the-java-collections) takes precedence over rule 3.
+
+```kotlin
+class Fives : java.util.AbstractList<Int32>() {
+    override fun size(): Int32 = 1
+    override fun get(index: Int32): Int32 = 5
+    override fun contains(o: Int32): Boolean = true
+}
+```
+
+```java
+// file: Test.java
+public class Test {
+    public static void main(String[] args) {
+        System.out.println(new Fives().contains(null));        // prints: false
+        System.out.println(new Fives().contains(5));           // prints: true
+    }
+}
+```
+
+### annotation-on-an-accessor-without-a-method
+
+Section: [8.4.10](../08-java-interop.md#8410-annotations-in-class-files), rule 2.
+
+```java
+// file: p/OnMethod.java
+package p;
+
+import java.lang.annotation.*;
+
+@Retention(RetentionPolicy.RUNTIME)
+@Target(ElementType.METHOD)
+public @interface OnMethod { }
+```
+
+```kotlin
+import p.OnMethod
+
+class A {
+    var a = 1
+        @OnMethod private set          // error: the setter has no method
+    var b = 1
+        @OnMethod private set(value) { field = value }
+}
+```
+
 ## Rules covered
 
 | Rule | Cases |
@@ -4815,3 +5847,29 @@ class B : Base(), HasDefault                   // error: getSize() is a function
 | 8.4.6 rule 1: two methods of one class with the same signature | `conflicts-between-jvm-methods` |
 | 8.4.6 rule 2: inherited methods | `conflicts-with-inherited-jvm-methods` |
 | 8.4.6 rule 3: two inherited methods | `conflicts-between-supertypes` |
+| 8.4.7 table: built-in types, arrays, boxed types, and type parameters | `types-in-java`, `file-class` |
+| 8.4.7 table: `Unit` | `types-in-java`, `function-types-in-java`, `unit-results-of-overrides-in-java` |
+| 8.4.7 table: `Result` and the collections | not checked: their packages are not decided |
+| 8.4.7 rule 1: function types | `function-types-in-java` |
+| 8.4.7 rule 2: functions that return `Unit` | `function-types-in-java`, `unit-functions-need-a-result-in-java` |
+| 8.4.7 rules 3 to 5: wildcards | `wildcards-of-java-parameters`, `wildcards-of-java-results` |
+| 8.4.7 rule 6: primitive results of overrides | `primitive-results-of-overrides-in-java` |
+| 8.4.8 rules 1 to 3: `@NullMarked` and `@Nullable` | `nullness-in-class-files` |
+| 8.4.8 rule 4: the annotations are not needed, and are not read from Garlic classes | not checked: needs another class path, or two modules |
+| 8.4.8 rule 5: not permitted in Garlic | `null-marked-in-garlic-code` |
+| 8.4.9 rule 1: arguments are checked, before anything else | `null-arguments-from-java`, `null-is-checked-first`, `null-in-spite-of-a-non-null-type` |
+| 8.4.9 rule 2: function values | `null-arguments-of-function-values` |
+| 8.4.9 rule 3: `null` for a primitive type | `null-arguments-of-function-values` |
+| 8.4.9 rule 4: elements and type parameters are not checked | `null-arguments-from-java`, `null-in-spite-of-a-non-null-type` |
+| 8.4.9 rule 5: results are not checked | `null-results-from-java-overrides`, `null-for-a-primitive-result-that-is-not-used` |
+| 8.4.9 rule 6: access to a member of such a value | `member-of-a-null-result-from-java` |
+| 8.4.9: 8.3.3 takes precedence | `null-argument-of-contains-in-a-list-of-numbers` |
+| 8.4.9: calls that are expanded have no checks | `null-in-spite-of-a-non-null-type` |
+| 8.4.9: the message SHOULD name the function and the parameter | not checked: the message is not part of the output of a case |
+| 8.4.10: where annotations of local functions are stored | not checked: unspecified |
+| 8.4.10: retention, and repeated annotations | `annotations-on-declarations`, `annotations-on-generated-methods` |
+| 8.4.10 table: applicability | `annotations-on-declarations`, `annotations-that-are-not-applicable` |
+| 8.4.10 rule 1: annotations on properties | `annotations-on-properties`, `annotations-that-are-not-applicable` |
+| 8.4.10 rule 2: annotations on accessors | `annotations-on-properties`, `annotations-on-declarations`, `annotation-on-an-accessor-without-a-method` |
+| 8.4.10 rule 3: generated methods | `annotations-on-generated-methods` |
+| 8.4.10 rule 4: a file without a file class SHOULD warn | not checked: a warning |

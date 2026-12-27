@@ -47,4 +47,4 @@ The files are named after the chapters:
 | 5 | [05-expressions.md](05-expressions.md) |
 | 6 | [06-statements.md](06-statements.md) |
 | 7 | [07-declarations.md](07-declarations.md) |
-| 8 | [08-java-interop.md](08-java-interop.md) (8.1 to 8.3, and 8.4.1 to 8.4.6) |
+| 8 | [08-java-interop.md](08-java-interop.md) |
