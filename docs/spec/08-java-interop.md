@@ -351,7 +351,7 @@ class Buffer(var size: Int) : Cloneable {
 
 ## 8.4 Garlic declarations in Java
 
-This section specifies the JVM classes, methods, and fields that Java code can use. An implementation can generate others, for example for default values and for lambda literals. They are unspecified, and MUST be marked as synthetic or be otherwise inaccessible in Java source code.
+This section specifies the JVM classes, methods, and fields that Java code can use. The method with which a program is started is specified in [10.1.3](10-program-execution.md#1013-the-jvm-method). An implementation can generate others, for example for default values and for lambda literals. They are unspecified, and MUST be marked as synthetic or be otherwise inaccessible in Java source code.
 
 ### 8.4.1 File classes
 
@@ -391,7 +391,7 @@ The visibility in Java is:
 5. The *JVM name* of a function is the first of the following that applies. The JVM name of an accessor is determined in the same way, separately for the getter and the setter, from the visibility of the accessor and with the name given by rule 2 of [8.4.4](#844-properties):
    1. If the function or accessor has the annotation `@JvmName`, the name given there, without any change, even if it is `internal`.
    2. If it is an `internal` member of a class, its name, followed by `$` and further characters that depend on the module and are otherwise unspecified. A subclass in Java or in another module therefore does not override it by accident. For `internal var name`, the names begin with `getName$` and `setName$`. For a `public` property `name` with `internal set`, they are `getName`, and a name that begins with `setName$`.
-   3. Otherwise, its name. This includes top-level functions and accessors that are `internal`.
+   3. Otherwise, its name. This includes top-level functions and accessors that are `internal`. The only exception is a main function with a parameter ([10.1.3](10-program-execution.md#1013-the-jvm-method)).
 6. An override has a method with its own JVM name. If a function that it overrides, directly or indirectly, has a method with another name or other erased parameter or return types, the override also has a method with that signature, which executes the override, subject to [8.3.3](#833-overriding-members-of-the-java-collections). This applies to accessors too. If a class overrides an `internal` function `f` as a `public` one, or overrides both an `internal` function `f` of its superclass and a function `f` of an interface, Java code can therefore call `f()`, and calls through the superclass also execute the override.
 7. An `inline` function is also a method that Java can call, unless it has a `reified` type parameter. Its body is then not expanded.
 8. A name that is not a Java identifier or is a keyword of Java, such as `` `two words` `` or `` `new` ``, is not changed. Such a function cannot be called in Java source code without `@JvmName`.
@@ -447,7 +447,7 @@ val size: Int
 
 ### 8.4.6 Conflicts between JVM methods
 
-The JVM methods of a declaration are those that the rules above give to it: the method of a function, the accessors of a property, the methods that an override has in addition ([8.4.3](#843-functions-and-constructors)), and those that `@JvmOverloads` generates. Those that every enum class has ([8.4.2](#842-classes-and-interfaces)) belong to the class.
+The JVM methods of a declaration are those that the rules above give to it: the method of a function, the accessors of a property, the methods that an override has in addition ([8.4.3](#843-functions-and-constructors)), and those that `@JvmOverloads` generates. Those that every enum class has ([8.4.2](#842-classes-and-interfaces)) belong to the class, and the entry point of a program ([10.1.3](10-program-execution.md#1013-the-jvm-method)) to the file class.
 
 1. Two declarations of one class or of one file class MUST NOT have methods with the same JVM signature ([3.11](03-types.md#311-erasure-and-runtime-types)). A class cannot have both a property `name` of type `String` and a function `getName(): String`.
 2. A JVM method of a declaration in a class or interface MUST NOT have the same name and the same erased parameter types as a method that the class or interface inherits, unless the declaration overrides the declaration of that method ([7.7.5](07-declarations.md#775-overriding), [8.3.2](#832-overriding-java-methods)). This does not depend on whether the inherited method is `final`, on the return types, or on whether the inherited method comes from Garlic or from Java. For Java methods, [8.3.4](#834-methods-with-the-same-signature) gives the details. Methods that are `private` on the JVM are not inherited.

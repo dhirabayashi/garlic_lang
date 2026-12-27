@@ -54,7 +54,7 @@ Rules:
 
 1. File annotations MUST appear before the package header and imports. In a `FileAnnotation`, there MUST be no whitespace between `@`, `file`, and `:`.
 2. `import a.b.*` imports all accessible members of the package or class `a.b`. `import a.b.C as D` imports `C` under the name `D`. Import resolution is specified in chapter 7.
-3. **[Open]** Whether statements may appear directly at the top level of a file (a script form without `main`) is not yet decided. Until it is, a statement at the top level is a compile-time error. If the script form is adopted, the property accessor rule in [2.7.5](#275-property-accessors-after-a-semicolon) must be reviewed.
+3. A statement at the top level of a file is a compile-time error. There is no script form: every program starts with a function `main` ([10.1.1](10-program-execution.md#1011-the-function-main)).
 
 ```kotlin
 @file:Suppress("unused")
@@ -228,7 +228,7 @@ enum class Dir(val dx: Int, val dy: Int) {
 TestDeclaration = "test" StringLiteral Block .
 ```
 
-A test declaration may appear only at the top level. Its string literal MUST NOT contain templates. The meaning of tests is specified in chapter 10.
+A test declaration may appear only at the top level. Its string literal MUST NOT contain templates. The meaning of tests is to be specified in chapter [10](10-program-execution.md).
 
 ```kotlin
 test "lowerBound returns the first index not less than x" {
@@ -703,7 +703,7 @@ The following constructs are not part of the grammar. Some are under considerati
 
 | Construct | Status |
 | --- | --- |
-| Statements at the top level of a file (script form) | [Open] ([2.2](#22-source-files)) |
+| Statements at the top level of a file (script form) | not part of the language ([2.2](#22-source-files)) |
 | `x := 3` short variable declaration | [Open]. `:=` is not a token; it is `:` followed by `=` |
 | `defer`, `go`, `select` | [Open] ([1.6.2](01-lexical-structure.md#162-soft-keywords)) |
 | Tuple types and multiple return values | [Open] |

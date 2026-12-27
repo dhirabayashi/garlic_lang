@@ -17,7 +17,7 @@ This is the normative specification of the Garlic programming language. The desi
 | 7 | Declarations | [07-declarations.md](07-declarations.md) | Draft |
 | 8 | Null safety and Java interoperability | [08-java-interop.md](08-java-interop.md) | Draft |
 | 9 | Error handling | [09-error-handling.md](09-error-handling.md) | Draft |
-| 10 | Program execution | 10-program-execution.md | Not started |
+| 10 | Program execution | [10-program-execution.md](10-program-execution.md) | Draft (tests are missing) |
 
 The terms that the chapters define are listed in [terms.md](terms.md). Example programs that the chapters must accept or reject are collected in [cases/](cases/README.md).
 

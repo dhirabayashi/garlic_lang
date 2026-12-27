@@ -38,6 +38,7 @@ This list names the section that defines each term of the specification. A term 
 | documentation comment | [1.3](01-lexical-structure.md#13-comments) |  |
 | effective visibility | [7.3](07-declarations.md#73-visibility) |  |
 | entries | [7.10](07-declarations.md#710-enum-classes) | of an enum class |
+| entry point | [10.1.3](10-program-execution.md#1013-the-jvm-method) | of a program |
 | erased type | [3.11](03-types.md#311-erasure-and-runtime-types) |  |
 | error type | [9.1.1](09-error-handling.md#911-success-type-and-error-type) | of a `Result` type |
 | exhaustive | [5.12.2](05-expressions.md#5122-exhaustiveness) |  |
@@ -72,6 +73,7 @@ This list names the section that defines each term of the specification. A term 
 | line terminator | [1.1.1](01-lexical-structure.md#111-line-terminators) |  |
 | local class | [7.7.1](07-declarations.md#771-kinds-of-classes) |  |
 | longest match | [1.2](01-lexical-structure.md#12-tokens) |  |
+| main function | [10.1.1](10-program-execution.md#1011-the-function-main) |  |
 | maximal | [4.2.1](04-conversions.md#421-literal-expressions) | a maximal integer literal expression |
 | module | [7.1.1](07-declarations.md#711-modules) |  |
 | most specific | [5.5.4](05-expressions.md#554-the-most-specific-candidate) |  |

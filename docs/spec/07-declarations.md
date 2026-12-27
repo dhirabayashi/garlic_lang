@@ -2,7 +2,7 @@
 
 This chapter specifies packages, imports, the scope and visibility of declarations, and the declarations of functions, properties, and classes. The syntax of declarations is specified in [2.2](02-syntax.md#22-source-files) to [2.4](02-syntax.md#24-declarations).
 
-The following related topics are specified elsewhere: types, generics, and variance (chapter [3](03-types.md)), calls, overload resolution, and operators (chapter [5](05-expressions.md)), local variables and their scope (chapter [6](06-statements.md)), how Java sees Garlic declarations, and how Garlic sees Java declarations (chapter 8), `main` and tests (chapter 10).
+The following related topics are specified elsewhere: types, generics, and variance (chapter [3](03-types.md)), calls, overload resolution, and operators (chapter [5](05-expressions.md)), local variables and their scope (chapter [6](06-statements.md)), how Java sees Garlic declarations, and how Garlic sees Java declarations (chapter 8), `main` and tests (chapter [10](10-program-execution.md)).
 
 The following constructs are not yet part of the language, as listed in [2.9](02-syntax.md#29-constructs-not-in-the-grammar-informative): **[Open]** object declarations and companion objects, inner classes, delegation, type aliases, `lateinit`, the backing field `field`, `final`, `noinline`, `crossinline`, `tailrec`, annotation classes, value classes, and `fun interface`. This chapter specifies the language without them.
 
@@ -415,7 +415,7 @@ An annotation applies a Java annotation type, or a built-in annotation of Garlic
 2. Its arguments MUST be constant expressions ([7.6.3](#763-constants)), class literals ([5.14.7](05-expressions.md#5147-class-literals)), enum entries, other annotations, or arrays of these. Another annotation is written without `@`, as in `@A(B(1))`, and an array as `arrayOf(...)`. Arguments can be named, by the names of the elements of the annotation type. As in Kotlin, an element named `value` whose type is an array can instead be given as any number of positional arguments of the element type: `@SuppressWarnings("unused")` gives the array with one element.
 3. An annotation MUST NOT be applied more than once to the same declaration, unless its type is repeatable.
 
-The annotations that have a meaning in Garlic itself, such as `@BufferedOutput`, are specified in the chapters that use them. To which declarations an annotation can be applied, and how annotations are stored in class files, is specified in [8.4.10](08-java-interop.md#8410-annotations-in-class-files).
+The annotations that have a meaning in Garlic itself, such as `@BufferedOutput` ([10.2](10-program-execution.md#102-buffered-output)), are specified in the chapters that use them. To which declarations an annotation can be applied, and how annotations are stored in class files, is specified in [8.4.10](08-java-interop.md#8410-annotations-in-class-files).
 
 ### 7.11.1 `@Suppress`
 
