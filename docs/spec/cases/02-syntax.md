@@ -35,7 +35,7 @@ import java.util.*                     // error: imports come before declaration
 
 ### statement-at-top-level
 
-Section: [2.2](../02-syntax.md#22-source-files), rule 3. The script form is not decided, so a statement at the top level is an error.
+Section: [2.2](../02-syntax.md#22-source-files), rule 3.
 
 ```kotlin
 println("hello")                       // error

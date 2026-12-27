@@ -2775,8 +2775,8 @@ fun main() {
 | 9.2.1 rule 3: `use` and initializers | `panics-in-use`, `exceptions-of-an-enum-class` |
 | 9.2.1 rule 3: Java code can catch it | `java-catches-a-checked-exception-from-garlic`, `an-exception-for-java` |
 | 9.2.1 rule 4: the end of a thread | `a-panic-leaves-every-caller`, `a-panic-in-another-thread` |
-| 9.2.1 rule 4: the file that contains `main` | not checked: a case has no comment for a panic before the main function |
-| 9.2.1 rule 4: the output to `System.err` and the exit status | not checked: the comments of a case cannot express them |
+| 9.2.1 rule 4: the file that contains `main` | not checked: the cases of chapter 10 check it |
+| 9.2.1 rule 4: the output to `System.err` and the exit status | not checked: the cases of chapter 10 check them |
 | 9.2.1 rule 5: no `throws` clause | `garlic-methods-have-no-throws-clause`, `java-catches-a-checked-exception-from-garlic` |
 | 9.2.2: the class `PanicException` | `panic-with-a-message`, `panic-with-an-exception`, `panic-arguments` |
 | 9.2.2 rule 1: `panic(message)` | `panic-with-a-message` |

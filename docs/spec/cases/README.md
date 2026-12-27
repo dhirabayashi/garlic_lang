@@ -11,10 +11,12 @@ A case can also have code blocks of Java, marked `java`, before the Garlic block
 A case can also have code blocks of Java after the Garlic block, to check how Java sees Garlic declarations. They have the same form, and are compiled with `javac` after the Garlic file, with its classes on the class path. The comments described below apply to them too: `javac` MUST reject each line with `// error`, and `// prints:` shows the output of the method `main` of the Java class that has one. Such a case has no `main` function in the Garlic block. `// error` is permitted in at most one of these blocks, and then no block has `// prints:` or `// panics`, because the program as a whole is rejected. It is not permitted in the Garlic block, because the Java files after it could then not be compiled.
 
 - A line with the comment `// error` or `// error: …` MUST be rejected with a compile-time error. A conforming implementation reports an error on that line, or, for an error that spans several lines, on one of them. If there is any such line, the program as a whole is rejected.
-- A code block without `// error` MUST be accepted. If it has a `main` function, `// prints: …` shows the output of the line: everything after `prints: ` up to the end of the line. If the line is executed several times or prints several lines, the lines of output are separated by ` | `. `// panics` marks the line that panics. Warnings are permitted.
+- A code block without `// error` MUST be accepted. If it has a `main` function, `// prints: …` shows the output of the line: everything after `prints: ` up to the end of the line. If the line is executed several times or prints several lines, the lines of output are separated by ` | `. The lines of output appear in the order in which the program is executed, which can differ from the order of the comments. Only output to `System.out` counts, and `// panics` marks the line that panics. Warnings are permitted.
 - Every other comment is explanation.
 - `<U+XXXX>` stands for the single character with that code point. It is used for characters that would be invisible or ambiguous in this document, such as U+FEFF and U+00A0.
 - `<TAB>` in a `// prints:` comment stands for U+0009.
+
+A program is started without command-line arguments.
 
 A case only uses constructs that are part of the language. A case that needs an undecided rule is not written until the rule is decided.
 
@@ -49,3 +51,4 @@ The files are named after the chapters:
 | 7 | [07-declarations.md](07-declarations.md) |
 | 8 | [08-java-interop.md](08-java-interop.md) |
 | 9 | [09-error-handling.md](09-error-handling.md) |
+| 10 | [10-program-execution.md](10-program-execution.md) (without tests) |
