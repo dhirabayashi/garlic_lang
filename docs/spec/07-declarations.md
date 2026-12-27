@@ -415,7 +415,7 @@ An annotation applies a Java annotation type, or a built-in annotation of Garlic
 2. Its arguments MUST be constant expressions ([7.6.3](#763-constants)), class literals ([5.14.7](05-expressions.md#5147-class-literals)), enum entries, other annotations, or arrays of these. Another annotation is written without `@`, as in `@A(B(1))`, and an array as `arrayOf(...)`. Arguments can be named, by the names of the elements of the annotation type. As in Kotlin, an element named `value` whose type is an array can instead be given as any number of positional arguments of the element type: `@SuppressWarnings("unused")` gives the array with one element.
 3. An annotation MUST NOT be applied more than once to the same declaration, unless its type is repeatable.
 
-The annotations that have a meaning in Garlic itself, such as `@BufferedOutput`, are specified in the chapters that use them. How annotations are stored in class files is specified in chapter 8.
+The annotations that have a meaning in Garlic itself, such as `@BufferedOutput`, are specified in the chapters that use them. To which declarations an annotation can be applied, and how annotations are stored in class files, is specified in [8.4.10](08-java-interop.md#8410-annotations-in-class-files).
 
 ### 7.11.1 `@Suppress`
 

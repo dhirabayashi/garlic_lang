@@ -4,8 +4,6 @@ This chapter specifies how Garlic sees Java declarations, and how Java sees Garl
 
 The following related topics are specified elsewhere: the built-in types and their JVM types (chapter [3](03-types.md)), SAM conversion ([5.14.4](05-expressions.md#5144-sam-conversion)), imports and the default import of `java.lang` ([7.2](07-declarations.md#72-scope-and-name-resolution)), and the conversion of Java exceptions (chapter 9).
 
-This chapter is being written. 8.4 is not complete: how the types of Garlic appear in Java, and how annotations are stored, are still to be specified there.
-
 ## 8.1 Java types in Garlic
 
 ### 8.1.1 Java declarations
@@ -355,8 +353,6 @@ class Buffer(var size: Int) : Cloneable {
 
 This section specifies the JVM classes, methods, and fields that Java code can use. An implementation can generate others, for example for default values and for lambda literals. They are unspecified, and MUST be marked as synthetic or be otherwise inaccessible in Java source code.
 
-This section is being written. How the types of Garlic appear in Java, the annotations for nullness, the checks of arguments that come from Java, and how annotations are stored are still to be specified.
-
 ### 8.4.1 File classes
 
 The top-level functions and properties of a source file are static members of a JVM class in the package of the file, the *file class*.
@@ -388,7 +384,7 @@ The visibility in Java is:
 
 ### 8.4.3 Functions and constructors
 
-1. A function is a method with the same name. A top-level function is a static method of the file class, and a member is an instance method, which is `final` unless it is open ([7.7.5](07-declarations.md#775-overriding)) or a member of an interface. The type of each parameter is given by the type of the parameter in Garlic: `Int` is `long`, and `Int32` is `int` (chapter [3](03-types.md)).
+1. A function is a method with the same name. A top-level function is a static method of the file class, and a member is an instance method, which is `final` unless it is open ([7.7.5](07-declarations.md#775-overriding)) or a member of an interface. The types of the parameters and the return value are specified in [8.4.7](#847-types-in-java).
 2. An extension function has its receiver as the first parameter. `fun String.shout(n: Int)` in `util.gar` is called as `UtilGarlic.shout(s, n)`.
 3. A `vararg` parameter that is the last parameter is a variable arity parameter in Java. Any other `vararg` parameter is an array.
 4. Default values cannot be used from Java: all the arguments are passed, unless the function has `@JvmOverloads` ([8.4.5](#845-jvmname-and-jvmoverloads)). As an exception, if the primary constructor of a class has at least one parameter, has a default value for every parameter, and is not `private`, the class also has a constructor without parameters with the same visibility, as in Kotlin. This does not apply if the class declares such a constructor itself, or if `@JvmOverloads` already generates it.
@@ -468,6 +464,124 @@ class Child : Base() {
 }
 ```
 
+### 8.4.7 Types in Java
+
+The Java type of a parameter, a return value, or an accessor is determined by its type in Garlic:
+
+| Garlic type | Java type |
+| --- | --- |
+| the built-in types of [3.2](03-types.md#32-built-in-types) | their JVM types. `Int` is `long`, `Int?` is `java.lang.Long`, `Any` is `java.lang.Object`, and `Nothing` is `java.lang.Void` |
+| `Array<P>`, for a primitive type `P` | the array of its JVM type: `Array<Int>` is `long[]` |
+| any other array type | an array of the Java type of the element: `Array<Source<Int>>` is `Source<Long>[]`, and `Array<T>` is `T[]`. `Array<*>` and `Array<in A>` are `Object[]` |
+| a primitive type as a type argument or a bound | the boxed class, such as `java.lang.Long` for `Int` |
+| `C<A1, …, An>` | `C` with the type arguments determined below |
+| type parameter `T` | the type variable `T`, with the Java types of its bounds |
+| `Unit`, as the return type of a function | `void`. If the function overrides one with another Java return type, such as a type parameter or `Any`, the further method of [8.4.3](#843-functions-and-constructors) returns the `Unit` object ([3.2.6](03-types.md#326-unit)) |
+| `Unit` elsewhere, including the type of a property, and `Unit?` | the class of the `Unit` object |
+| `(P1, …, Pn) -> R` | an interface with the abstract method `invoke`, which has the same number of parameters. It is `Function0` for no parameter, `Function1` for one, and so on. A receiver is the first parameter |
+| `Result<T, E>`, `Ok<T>`, `Err<E>` | the classes with these names |
+| the collections of Garlic | the interfaces and classes of the standard library. They do not implement the collection interfaces of `java.util`, and are converted explicitly, for example with `toJavaList()` |
+
+**[Open]** The packages of `Function0` and the others, of `Unit`, of `Result`, and of the collections, and the interface for function types with more than 22 parameters, are not yet decided.
+
+1. The interfaces for function types are declared as in `interface Function1<in P1, out R> { fun invoke(p1: P1): R }`. Java code can pass a lambda expression where a function type is expected, and call `invoke` on a function value.
+2. A Java lambda expression for a function type that returns `Unit` must return a value. The value is ignored, and can be `null` ([8.4.9](#849-null-checks-of-arguments)).
+3. The type arguments of a class are written as follows. A *parameter position* is the type of a parameter of a function, constructor, or setter, the type of a receiver, the element type of a `vararg` parameter, or a bound of a type parameter. The types of return values and getters, and supertypes, are not parameter positions. A projection that repeats the declared variance has no effect ([3.8.3](03-types.md#383-projections)), and is treated as if it were not written. For a type argument `A` for the type parameter `T`:
+   1. A projection `out A`, `in A`, or `*` becomes `? extends A`, `? super A`, or `?`.
+   2. If `T` is declared `in` and `A` is `Nothing`, it becomes `?`.
+   3. If `T` is declared `out`, and the type is in a parameter position, `A` becomes `? extends A` if it can have subtypes, as defined in rule 5.
+   4. If `T` is declared `in`, and the type is in a parameter position, `A` becomes `? super A`, unless `A` is `Any` or `Any?`.
+   5. Otherwise, `A` has no wildcard.
+4. A type argument for an `out` parameter, a projection `out A`, and the element type of an `Array<out A>` are in a parameter position if the type that contains them is. A type argument for an `in` parameter, a projection `in A`, and a type argument of a supertype always are. The type arguments of a supertype themselves have no wildcard, but those inside them can. Any other type argument, and the element type of any other array, never are.
+5. A type *can have subtypes*, for rule 3, if it is a type parameter, if its class is an interface, an enum class, or not final, or if this holds for one of its type arguments: it is `*`; it is for a parameter declared `out`, or a projection `out A`, and can have subtypes itself; or it is for a parameter declared `in`, or a projection `in A`, and is neither `Any` nor `Any?`. Nullability is ignored. `Array` counts as a final class with an invariant parameter, and the built-in types that are treated as final ([3.2.8](03-types.md#328-supertypes-of-the-built-in-types)), including `BigInt`, and `Nothing` count as final.
+6. If the return type of a function or getter is a primitive type, and it overrides, directly or indirectly, a function or getter whose Java return type is not a primitive type, the Java return type is the boxed class, as in Kotlin. In a class with the supertype `Source<Int>`, `override fun next(): Int` is `Long next()`. Otherwise Java code could not extend the class, because `long` is not a subtype of `Object`. The types of parameters are not changed.
+
+If a function that returns `Unit` overrides a function with another Java return type, it is a method that returns `void`, with a further method ([8.4.3](#843-functions-and-constructors)). Java code can call it, but cannot extend a class or interface with such an override, as in Kotlin.
+
+```kotlin
+interface Source<out T> { fun next(): T }
+open class Animal
+class Dog : Animal()
+
+fun feed(s: Source<Animal>) { ... }          // void feed(Source<? extends Animal>)
+fun walk(s: Source<String>) { ... }          // void walk(Source<String>): String is final
+fun all(): Source<Animal> = ...              // Source<Animal> all()
+fun each(f: (Animal) -> Unit) { ... }        // void each(Function1<? super Animal, Unit>)
+```
+
+### 8.4.8 Nullness in class files
+
+The nullness of the types in Garlic is recorded with the annotations of JSpecify ([8.1.4](#814-nullness-annotations), [8.1.6](#816-null-marked-code)), so that tools for Java can check the use of Garlic declarations.
+
+1. Each file class, and each class and interface that is not nested, has the annotation `@NullMarked`, which also applies to the classes nested in it.
+2. In the signature of every method and constructor that is not `private`, and in the supertypes and the bounds of type parameters, each position that is nullable in Garlic has the annotation `@Nullable`: the type itself, type arguments, the bounds of wildcards, and the elements of arrays. `fun f(xs: Array<String?>): String?` is `@Nullable String f(@Nullable String[] xs)`.
+3. A type parameter without a bound has the bound `@Nullable Object`. A bound that is nullable has `@Nullable`, and a bound that is a use of another type parameter has not: `<S, Q : S>` is `<S extends @Nullable Object, Q extends S>`. A use of a type parameter `T` has no annotation, and a use of `T?` has `@Nullable`.
+4. The annotations are not needed to run a program. Garlic code does not read them from classes that were compiled by Garlic ([8.1.1](#811-java-declarations)).
+5. `@NullMarked`, `@NullUnmarked`, and the nullness annotations of [8.1.4](#814-nullness-annotations) MUST NOT be applied to declarations, parameters, or files in Garlic, because they could contradict the types.
+
+Because a type argument of a final class has no wildcard, `fun f(s: Source<String?>)` is `f(Source<@Nullable String> s)`. A tool can then report a Java call with a `Source<String>`, although Garlic permits it.
+
+### 8.4.9 Null checks of arguments
+
+Java code can pass `null` although a type in Garlic is non-null.
+
+1. When a function, a constructor, or a setter is called that is neither `private` nor local, each argument whose type is non-null and that can be `null` on the JVM is compared with `null`, in the order of the parameters. If it is `null`, the call panics. This includes the receiver of an extension, and members of `private` and `internal` classes. The checks are made before anything else in the function is executed, and for a constructor, before the constructor of the superclass and its arguments. A method generated by `@JvmOverloads` checks its arguments before it evaluates default values. In a call from Garlic code, the default values are evaluated as part of the call ([5.1.1](05-expressions.md#511-order-of-evaluation)), and therefore before the checks.
+2. The same applies to the arguments when a function value, such as a lambda, an anonymous function, or a callable reference, even to a `private` or local function, is called through `invoke`.
+3. An argument for a parameter of a primitive type can be `null` if the call goes through a method that takes a boxed value, such as `invoke` or a function of a generic supertype. The call then panics too.
+4. The elements of arrays and collections, and values whose type is a type parameter that is not known to be non-null, are not checked. If Java code creates a `Holder<String>` of a Garlic class `Holder<T>(val v: T)` with `null`, the property `v` is therefore `null`, although its type is `String`.
+5. A value that a function or a getter returns is not checked. If a class in Java overrides a function or a getter of a Garlic class or interface, or if Java code provides a function value, it can return `null` where the type in Garlic is non-null. The value of the call is then `null` in spite of its type, as in Kotlin. The following types are exceptions, where the type is that of the call or the property in Garlic, after the type arguments have been substituted:
+   - a primitive type: the call panics if the value is `null`, even if the value is not used
+   - `Nothing`: the call panics if the function returns
+   - `Unit`: the value is always `Unit`, whatever the function returns
+6. An access to a member through a value that is `null` in spite of its type panics.
+
+For the methods in the table of [8.3.3](#833-overriding-members-of-the-java-collections), that section takes precedence over these rules: `contains(null)` gives `false`, also if the element type is a primitive type.
+
+An implementation MAY omit a check if the argument cannot be `null`, for example if it is a literal or a new object. That its type is non-null is not enough, because of rules 4 and 5. The message of the panic SHOULD name the function and the parameter.
+
+A call of an `inline` function that is expanded has no checks. The method that Java calls has them.
+
+```kotlin
+interface HasName { fun name(): String }
+
+fun show(h: HasName) {
+    val s: String = h.name()   // null, if a Java class returns null
+    println(s)                 // prints null
+    println(s.length)          // panics
+}
+```
+
+### 8.4.10 Annotations in class files
+
+The rules in this section are about annotations whose types are declared in Java. Such an annotation is stored in the class file according to its retention: those with `RUNTIME` are visible to reflection, those with `CLASS` are only in the class file, and those with `SOURCE` are not stored. Repeated annotations are stored in the containing annotation, as in Java. Where the built-in annotations of Garlic can be used is specified with each of them. How they are stored is unspecified, except that `@Suppress` is not stored ([7.11.1](07-declarations.md#7111-suppress)).
+
+An annotation MUST be applicable to the declaration. This is determined by its `@Target`:
+
+| Declaration in Garlic | Stored on | Required element of `@Target` |
+| --- | --- | --- |
+| class, interface, enum class | the class | `TYPE` |
+| file | the file class | `TYPE`, which must be written: an annotation without `@Target` is not applicable |
+| constructor | the constructor | `CONSTRUCTOR` |
+| function, getter, setter | the method | `METHOD` |
+| parameter | the parameter | `PARAMETER` |
+| type parameter | the type parameter | `TYPE_PARAMETER`, which must be written |
+| enum entry | the enum constant | `FIELD` |
+| local variable | not stored | `LOCAL_VARIABLE` |
+| property | see below | `FIELD`, `METHOD`, or `PARAMETER` |
+
+Local classes and local functions follow the rows for classes and functions, but where the annotations of a local function are stored is unspecified.
+
+An annotation without `@Target` is applicable wherever the table does not say otherwise. An annotation that is applicable only to `TYPE_USE` cannot be used, because annotations on types are not part of Garlic.
+
+1. An annotation on a property is stored as follows:
+   1. If the property has a backing field or is a constant, on the field, if `FIELD` is permitted.
+   2. If the property is declared in a primary constructor, also on the parameter, if `PARAMETER` is permitted.
+   3. If the property has no backing field and is not a constant, on the getter, if `METHOD` is permitted.
+   4. If none of these applies, it is a compile-time error.
+2. To annotate only an accessor, the annotation is written before `get` or `set` ([7.6.1](07-declarations.md#761-backing-fields-and-accessors)): `val x: Int = 1` followed by `@A get`. An annotation on an accessor that has no method ([8.4.4](#844-properties)), such as `@A private set` without a body, is a compile-time error.
+3. The methods that `@JvmOverloads` generates have the annotations of the function and of the parameters that they keep. The constructor without parameters of rule 4 of [8.4.3](#843-functions-and-constructors) has the annotations of the primary constructor. The parameters of `copy` of a data class have the annotations that the parameters of the primary constructor have. The methods that an override has in addition ([8.4.3](#843-functions-and-constructors)) have the annotations of the override and of its parameters. Independently of this, `@Nullable` is placed by [8.4.8](#848-nullness-in-class-files) on all these methods, according to their own signatures.
+4. An implementation SHOULD warn about an annotation on a file that has no file class, because it is not stored.
+
 ## 8.5 Differences from Kotlin (informative)
 
 | Topic | Kotlin | Garlic |
@@ -485,6 +599,17 @@ class Child : Base() {
 | class of the top-level declarations of `util.kt` or `util.gar` | `UtilKt` | `UtilGarlic` |
 | a member with the JVM name and parameter types of an inherited method, but another return type, such as a property `` `class` `` | permitted | compile-time error |
 | inheriting a function `getSize()` with an implementation and a property `size` from different supertypes | not always reported | compile-time error |
+| annotation on a property, without a use-site target | on the parameter, the property, or the field. On the property, it is stored on a synthetic method | on the parameter and the field, or on the getter if there is no field |
+| nullness in class files | annotations of JetBrains | `@NullMarked` and `@Nullable` of JSpecify, also on type arguments and elements |
+| wildcards in bounds of type parameters, and inside the type arguments of supertypes, such as `T : Source<String>` | always written, also for final classes and inside invariant type arguments: `T extends Source<? extends String>` | as in parameters: `T extends Source<String>` |
+| wildcards inside an invariant type argument of a type argument for an `in` parameter, in a return type, such as `Sink<Cell<Source<Animal>>>` | written: `Sink<Cell<Source<? extends Animal>>>` | not written: `Sink<Cell<Source<Animal>>>` |
+| `Nothing` as a type argument for an `out` or invariant parameter | the raw type `Source` | `Source<Void>` |
+| `BigInt` as a type argument for an `out` parameter | `? extends BigInteger` | `BigInteger` |
+| `null` from Java for a call of the type `Int` whose value is not used, or is used as an `Any` | not detected | the call panics |
+| `null` from Java for a getter of the type `Unit` | the value is `null` | the value is `Unit` |
+| `null` as an argument of an anonymous function | not checked | checked, as for a lambda |
+| annotation on a `private` accessor without a body | accepted, and not stored | compile-time error |
+| nullness annotations on declarations | accepted | compile-time error |
 | annotations for Java | `@JvmName`, `@JvmOverloads`, `@JvmField`, `@JvmStatic`, `@Throws`, and others | `@JvmName` and `@JvmOverloads` |
 | `wait` and `notify` | through a cast to `java.lang.Object` | not available |
 | `valueOf` of a Java enum class | throws an exception for an unknown name | returns `null` |

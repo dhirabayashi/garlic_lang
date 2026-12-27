@@ -120,13 +120,13 @@ For every type `T`, `T?` is the type whose values are the values of `T` and `nul
 Rules:
 
 1. If `T` is already nullable, `T?` is the same type as `T`.
-2. `null` is not a value of any non-null type. The type system guarantees this for values that originate in Garlic code. Values that come from Java are checked as specified in [8.2.6](08-java-interop.md#826-null-checks).
+2. `null` is not a value of any non-null type. The type system guarantees this for values that originate in Garlic code. Values that come from Java are checked as specified in [8.2.6](08-java-interop.md#826-null-checks) and [8.4.9](08-java-interop.md#849-null-checks-of-arguments). Some are not checked, and can be `null` in spite of their type, for example the elements of arrays, values that Java code returns from an override of a Garlic function or from a function value, and values that Java code passes for a type parameter. A property that is read before it is initialized can be `null` too ([7.6.2](07-declarations.md#762-top-level-properties), [7.7.3](07-declarations.md#773-initialization)).
 3. There are no platform types. The type of every expression, including a call of a Java method, is either nullable or not.
 4. A member of `T` cannot be accessed directly through an expression of type `T?`. Use `?.`, `?:`, `!!`, or a smart cast (chapter 5). Members of `T?` itself, such as extension functions with a nullable receiver, can be accessed.
 
 For a primitive type `P`, `P?` is represented by a reference to the boxed type, or `null`. `Int?` is represented as `java.lang.Long`.
 
-A type is *nullable* if `null` can be one of its values: `T?` for any `T`. A type is *non-null* if `null` is never one of its values. Every type that is not nullable is non-null, except a type parameter `T` whose bounds are all nullable: such a `T` is neither known to be nullable nor known to be non-null. A type parameter with a non-null bound, such as `T : Any`, is non-null, and so is an intersection type ([3.10](#310-intersection-types)) of which one part is non-null. Inside the scope of a type parameter that is neither, `null` cannot be assigned to a variable of type `T`, and members cannot be accessed through a value of type `T` without handling `null`.
+A type is *nullable* if `null` can be one of its values: `T?` for any `T`. A type is *non-null* if `null` is never one of its values. Every type that is not nullable is non-null, except a type parameter `T` without a non-null bound: such a `T` is neither known to be nullable nor known to be non-null. A type parameter with a non-null bound, such as `T : Any`, is non-null, and so is an intersection type ([3.10](#310-intersection-types)) of which one part is non-null. Inside the scope of a type parameter that is neither, `null` cannot be assigned to a variable of type `T`, and members cannot be accessed through a value of type `T` without handling `null`.
 
 The *non-null part* of a type `S` is the type of its values other than `null`:
 
@@ -245,7 +245,7 @@ Rules:
 3. A function type with a receiver, `A.(P1, …, Pn) -> R`, and the function type `(A, P1, …, Pn) -> R` are subtypes of each other, so a value of one can be used where the other is required. They differ in how they can be called, and in whether a lambda literal with that expected type has a `this` (chapter 5).
 4. Every function type is a subtype of `Any`.
 
-Calling a value of a function type whose parameter or return types are primitive can cause boxing. Whether it does is unspecified, except that a lambda literal passed directly to an `inline` function and called there MUST NOT cause boxing. The JVM representation of function types, as seen from Java, is specified in chapter 8.
+Calling a value of a function type whose parameter or return types are primitive can cause boxing. Whether it does is unspecified, except that a lambda literal passed directly to an `inline` function and called there MUST NOT cause boxing. The JVM representation of function types, as seen from Java, is specified in [8.4.7](08-java-interop.md#847-types-in-java).
 
 ## 3.7 `Result`
 
@@ -433,7 +433,7 @@ Type arguments are not available at run time, except for the element types of ar
 - for an array type: the JVM array type of [3.4.1](#341-representation)
 - for a type parameter: the erased type of its first upper bound, boxed if that bound is a primitive type
 - for `T?`: the erased type of `T`, boxed if `T` is primitive
-- for a function type: the JVM representation of function types (chapter 8)
+- for a function type: the interface for its number of parameters, such as `Function1`, of [8.4.7](08-java-interop.md#847-types-in-java)
 
 The *JVM signature* of a method consists of its name on the JVM, the erased types of its parameters, and that of its return type. Two declarations that have the same JVM signature after erasure conflict, even if their Garlic types differ (chapter 7).
 

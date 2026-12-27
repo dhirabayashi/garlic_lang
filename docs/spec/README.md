@@ -15,7 +15,7 @@ This is the normative specification of the Garlic programming language. The desi
 | 5 | Expressions | [05-expressions.md](05-expressions.md) | Draft |
 | 6 | Statements and control flow | [06-statements.md](06-statements.md) | Draft |
 | 7 | Declarations | [07-declarations.md](07-declarations.md) | Draft |
-| 8 | Null safety and Java interoperability | [08-java-interop.md](08-java-interop.md) | Draft (8.4 is incomplete) |
+| 8 | Null safety and Java interoperability | [08-java-interop.md](08-java-interop.md) | Draft |
 | 9 | Error handling | 09-error-handling.md | Not started |
 | 10 | Program execution | 10-program-execution.md | Not started |
 

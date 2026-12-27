@@ -119,7 +119,7 @@ val m = (r?)?.name                        // OK: String?
 
 The operand of `e!!` can have any type `S`. If its value is `null`, the expression panics. Otherwise the result is the value, and its type is the non-null part of `S` ([3.3](03-types.md#33-nullable-types)): `String` for `String?`, and `T & Any` for a type parameter `T` that is not non-null.
 
-An implementation SHOULD warn about each use of `!!`, because `?:`, `?.`, or a smart cast is usually preferable. It SHOULD also warn if the type of the operand is already non-null, in which case `!!` has no effect.
+An implementation SHOULD warn about each use of `!!`, because `?:`, `?.`, or a smart cast is usually preferable. It SHOULD also warn if the type of the operand is already non-null, in which case `!!` has no effect, except for a value that is `null` in spite of its type ([8.4.9](08-java-interop.md#849-null-checks-of-arguments)).
 
 ### 5.4.4 `?:`
 
@@ -133,7 +133,7 @@ val m = x ?: 0           // Int
 val n: Int = x ?: 0      // OK: the value of x is widened if it is not null
 ```
 
-If the type of `a` is non-null, `b` is never evaluated, and an implementation SHOULD warn. If it is a `Result` type, the warning SHOULD suggest the `else` clause (chapter 9).
+If the type of `a` is non-null, `b` is evaluated only if the value is `null` in spite of its type ([8.4.9](08-java-interop.md#849-null-checks-of-arguments)), and an implementation SHOULD warn. If it is a `Result` type, the warning SHOULD suggest the `else` clause (chapter 9).
 
 ### 5.4.5 Index expressions
 
