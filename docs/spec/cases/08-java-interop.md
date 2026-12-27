@@ -982,6 +982,36 @@ fun main() {
 }
 ```
 
+### non-null-elements-in-an-array-of-a-type-variable
+
+Section: [8.1.3](../08-java-interop.md#813-nullness), rule 1, and [3.4.3](../03-types.md#343-arrays-and-type-parameters), rule 2. The return type of `values` is `Array<T & Any>`.
+
+```java
+// file: p/Box.java
+package p;
+
+import org.jspecify.annotations.NonNull;
+
+public class Box<T> {
+    private final T[] xs;
+    public Box(T[] xs) { this.xs = xs; }
+    public @NonNull T @NonNull [] values() { return xs; }
+    public int size() { return xs.length; }
+}
+```
+
+```kotlin
+import p.Box
+
+fun main() {
+    val a = Box<String?>(Array<String?>(1) { "a" })
+    val s: Array<String> = a.values()  // OK: T = String?, and T & Any is String
+    val b = Box<Int?>(Array<Int?>(1) { 1 })
+    println(b.size())                  // OK: size does not mention an array of T
+    val n = b.values()                 // error: T = Int?, and the array is a Long[]
+}
+```
+
 ### default-annotations-have-no-effect
 
 Section: [8.1.4](../08-java-interop.md#814-nullness-annotations), rule 3. The parameter and the result remain nullable.
@@ -5722,7 +5752,7 @@ class A {
 | 8.1.2 Open: boxed classes in Garlic code, Kotlin types without a Java counterpart, inner classes of generic classes | not checked: Open |
 | 8.1.3: every position other than primitive types and `void`, including boxed classes | `primitive-types`, `boxed-types`, `boxed-types-are-nullable` |
 | 8.1.3 rule 1: nullness annotations | `nullness-annotations`, `nullness-annotations-are-checked` |
-| 8.1.3 rule 1: a non-null use of a type variable is `T & Any` | `non-null-use-of-a-type-variable` |
+| 8.1.3 rule 1: a non-null use of a type variable is `T & Any` | `non-null-use-of-a-type-variable`, `non-null-elements-in-an-array-of-a-type-variable` |
 | 8.1.3 rule 1: both kinds of annotations give a nullable type, and SHOULD warn | `both-kinds-of-annotations`, `both-kinds-of-annotations-give-a-nullable-type` |
 | 8.1.3 rule 2: Kotlin metadata | not checked: needs classes compiled by Kotlin |
 | 8.1.3 rule 3: external nullness declarations | not checked: Open |
