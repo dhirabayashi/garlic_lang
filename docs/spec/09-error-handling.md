@@ -2,7 +2,7 @@
 
 This chapter specifies how a program handles failures. A failure that a caller can be expected to handle is a value of a `Result` type ([3.7](03-types.md#37-result)). A mistake in the program, such as an index out of range, is a panic.
 
-This chapter is being written. 9.1 is complete. The following parts are not written yet: the function `panic` and the effect of a panic, cleaning up with `use`, and the conversion of Java exceptions with `catching`.
+This chapter is being written. The conversion of Java exceptions with `catching` is not written yet.
 
 The following related topics are specified elsewhere: the types `Result`, `Ok`, and `Err` ([3.7](03-types.md#37-result)), the syntax of the `else` clause and of postfix `?` ([2.6.5](02-syntax.md#265-the-else-clause), [2.6.6](02-syntax.md#266-postfix-expressions)), jump expressions ([5.13](05-expressions.md#513-jump-expressions)), and unused results ([6.3.2](06-statements.md#632-unused-results)).
 
@@ -86,7 +86,105 @@ for line in lines {
 }
 ```
 
-## 9.2 Differences from Kotlin (informative)
+## 9.2 Panics
+
+### 9.2.1 The effect of a panic
+
+A *panic* is a failure from which the program does not recover. On the JVM, it is an exception that is thrown, an instance of `java.lang.Throwable`. Conversely, every exception that is thrown while a Garlic program is executed is a panic, whatever its class, including a checked exception that a Java method throws, a `StackOverflowError`, and an `OutOfMemoryError`.
+
+1. The expression that panics completes abruptly ([5.1.1](05-expressions.md#511-order-of-evaluation)), and so does everything that contains it: the remaining parts of the expression, the statements after it, and the rest of the function are not executed. The panic then continues in the caller in the same way, at the call of the function.
+2. The effects of what was executed before the panic remain. They are not undone.
+3. When a panic leaves the block of `use`, the resource is closed ([9.3](#93-cleaning-up-with-use)). When it leaves the initializer of a file or a class, it is replaced as specified in the last row of the table in [9.2.3](#923-panics-of-the-language). Java code that calls Garlic code can catch it.
+4. If a panic leaves the function that was called first in a thread, such as `main`, or if the initialization of the file that contains `main` panics, the thread ends as with any uncaught exception in Java ([JLS 11.3](https://docs.oracle.com/javase/specs/jls/se25/html/jls-11.html#jls-11.3)). Unless the program has set another handler, the exception and its stack trace are printed to `System.err`. Other threads are not affected. If the thread is the one that executes `main`, the exit status of the program is 1, unless it is ended by a call such as `System.exit`.
+5. The JVM methods of Garlic declarations have no `throws` clause, even if they can panic with a checked exception, or override a Java method that has one. Java code can therefore catch a checked exception by its class only where it calls the method through a Java type that declares the exception, and a Java method that overrides a Garlic function cannot declare one.
+
+Garlic code does not catch panics in order to handle errors. How `catching` treats them is not specified yet.
+
+### 9.2.2 The function `panic`
+
+The standard library has two functions with the name `panic`, and the class `PanicException`. They are imported by default ([7.2.4](07-declarations.md#724-default-imports)). **[Open]** The name of their package is not decided yet.
+
+```kotlin
+fun panic(message: String): Nothing
+fun panic(exception: Throwable): Nothing
+
+class PanicException(message: String) : RuntimeException(message)
+```
+
+1. `panic(message)` panics with a new `PanicException` that has the message.
+2. `panic(exception)` panics with the object `exception` itself. It is not wrapped in another exception, even if it is a checked exception. This is meant for code that Java calls, and that has to throw an exception of a particular class.
+3. Both are ordinary functions. Overload resolution ([5.5.4](05-expressions.md#554-the-most-specific-candidate)) selects one by the static type of the argument, and neither accepts a nullable argument. Because the type of a call is `Nothing`, the point after it cannot be reached ([6.1.2](06-statements.md#612-reachability)).
+
+```kotlin
+fun digit(c: Char): Int {
+    if c < '0' || c > '9' { panic("not a digit: $c") }
+    return c - '0'
+}
+
+class Source(val lines: Array<String>) : java.util.concurrent.Callable<String> {
+    override fun call(): String {
+        if lines.size == 0 { panic(java.io.EOFException()) }     // for Java code that calls it as a Callable
+        return lines[0]
+    }
+}
+```
+
+### 9.2.3 Panics of the language
+
+Where another section of this specification says that an operation panics, the exception is an instance of the following class, or of a subclass of it:
+
+| Reason | Class in `java.lang` |
+| --- | --- |
+| integer overflow, a value that does not fit in the target type of a conversion, `Char` arithmetic out of range, and a `BigInt` operation or shift beyond its limits (chapter [4](04-conversions.md)) | `ArithmeticException` |
+| integer division or remainder by zero ([4.5.2](04-conversions.md#452-integer-arithmetic)) | `ArithmeticException` |
+| an index of an array, a `String`, or a `List` that is out of range ([4.8](04-conversions.md#48-indices-and-array-sizes)) | `IndexOutOfBoundsException` |
+| a negative array size ([3.4.4](03-types.md#344-creation)) | `NegativeArraySizeException` |
+| an array size greater than 2^31 - 1 ([3.4.4](03-types.md#344-creation)) | `IllegalArgumentException` |
+| `null` for `e!!`, or for a cast to a non-null type ([5.4.3](05-expressions.md#543-), [5.9.2](05-expressions.md#592-as)) | `NullPointerException` |
+| `null` in spite of a non-null type ([8.2.6](08-java-interop.md#826-null-checks), [8.4.9](08-java-interop.md#849-null-checks-of-arguments), [9.1](#91-operators-on-result)), and a function with the return type `Nothing` that returns | `NullPointerException` |
+| any other failed cast ([5.9.2](05-expressions.md#592-as)), and an operation that fails because a value other than `null` does not belong to its static type, after an unchecked cast or because of Java code | `ClassCastException` |
+| storing an element in an array whose JVM element type does not permit it, after an unchecked cast or because of Java code ([8.3.2](08-java-interop.md#832-overriding-java-methods)) | `ArrayStoreException` |
+| an exhaustive `when` without a matching entry ([5.12.2](05-expressions.md#5122-exhaustiveness)) | `NullPointerException` if the subject is `null` in spite of its type, and otherwise `MatchException` |
+| using a file ([7.6.2](07-declarations.md#762-top-level-properties)) or a class ([7.10](07-declarations.md#710-enum-classes)) whose initialization panics. A class is initialized when it is in Java ([JLS 12.4.1](https://docs.oracle.com/javase/specs/jls/se25/html/jls-12.html#jls-12.4.1)) | as in Java ([JLS 12.4.2](https://docs.oracle.com/javase/specs/jls/se25/html/jls-12.html#jls-12.4.2)): for the use that causes the initialization, an `ExceptionInInitializerError` whose cause is the exception, or the exception itself if it is an `Error`; for every later use, a `NoClassDefFoundError` |
+
+The message of such an exception is unspecified, but SHOULD describe the reason, for example with the index and the length. Except as specified in the last row, exceptions of Java methods, and errors of the JVM such as `StackOverflowError`, are not changed into other exceptions. The panics of functions of the standard library are specified with these functions.
+
+## 9.3 Cleaning up with `use`
+
+The standard library has the following function, which closes a resource when a block is left. `AutoCloseable` is the interface of `java.lang`. The function is imported by default.
+
+```kotlin
+inline fun <T : AutoCloseable?, R> T.use(block: (T) -> R): R
+```
+
+`r.use { ... }` calls the block once, with the value of `r` as its argument. Whatever ends the block, `close()` of that value is then called once, before anything after the block is executed. If the value is `null`, the block is called in the same way, and nothing is closed. The result is as follows:
+
+| The block | `close()` completes normally | `close()` panics |
+| --- | --- | --- |
+| completes normally, or is ended by `return@use` | the value of the block is the value of the call | the panic of `close()` continues |
+| is left by any other jump ([5.13](05-expressions.md#513-jump-expressions)) or a propagated error ([9.1.2](#912-postfix-)) | the jump continues to its target. A value that it returns was computed before `close()` | the panic of `close()` continues, instead of the jump |
+| panics | the same panic continues | the panic of the block continues. The exception of `close()` is added to it with `addSuppressed`, unless both are the same object |
+
+1. Because `use` is `inline`, `return`, `break`, `continue`, and postfix `?` in the block act on the enclosing function or loop.
+2. An `Err` that is the value of the block is an ordinary value. The call then has a `Result` type, so it cannot be used as a statement ([6.3.2](06-statements.md#632-unused-results)).
+3. `close()` is not called if the block never ends, or if the JVM ends while the block is being executed, for example because of `System.exit`, or because only daemon threads are left, which include virtual threads.
+
+```kotlin
+fun firstLine(path: String): Result<String, ReadError> {
+    open(path)?.use { file ->              // open returns a Result<File, ReadError>
+        return Ok(file.readLine()?)        // closes the file, also if there is an error
+    }
+}
+
+fun update(lock: java.util.concurrent.locks.Lock) {
+    lock.lock()
+    AutoCloseable { lock.unlock() }.use {
+        ...                                // the lock is released however the block ends
+    }
+}
+```
+
+## 9.4 Differences from Kotlin (informative)
 
 | Topic | Kotlin | Garlic |
 | --- | --- | --- |
@@ -94,3 +192,7 @@ for line in lines {
 | propagating an error | an exception propagates without a mark in the code | postfix `?`, or `?.` on a `Result` |
 | handling an error | `try` and `catch`, or functions such as `getOrElse` with a lambda | an `else` clause, whose block is not a lambda, or `when` |
 | `e?.m` for a `Result` | a safe call, which has no effect because the type is not nullable | propagates the error |
+| failures that end the program | `throw`, or functions such as `error`, which throws an `IllegalStateException` | `panic`. With a message, it throws a `PanicException` |
+| cleaning up | `try` and `finally`, or `use` | `use` |
+| an exhaustive `when` without a matching entry | `NoWhenBranchMatchedException`; for `null` in spite of the type, that or a `NullPointerException` | `MatchException`; for `null`, always a `NullPointerException` |
+| a function with the return type `Nothing` that returns, because it is written in Java | `KotlinNothingValueException` | `NullPointerException` |

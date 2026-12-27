@@ -399,7 +399,7 @@ If the static type of `e` and `T` are disjoint ([5.8.1](#581--and-)), it is a co
 
 ### 5.9.2 `as`
 
-`e as T` has the type `T`. If the value of `e` does not belong to `T`, the expression panics. In particular, it panics if the value is `null` and `T` is not nullable.
+`e as T` has the type `T`. If the value of `e` does not belong to `T`, the expression panics. In particular, it panics if the value is `null` and `T` is a non-null type.
 
 If `T` is not testable, and the part that is not testable does not follow from the static type of `e`, the cast is *unchecked*. It is permitted, because it is sometimes the only way to write a correct program, but an implementation MUST warn about it. Only the erased type ([3.11](03-types.md#311-erasure-and-runtime-types)) is checked, and that the value is not `null` if `T` is a non-null type. A cast to a type parameter that is not reified checks only its erased upper bound. If the value does not in fact belong to `T`, a later operation can panic, or give a value that does not belong to its static type.
 
@@ -561,7 +561,7 @@ Conditions of other forms, such as `!is T` and `in e`, do not cover any value. U
 
 Values that the subject is known not to have before the `when`, because of smart casts ([5.10](#510-smart-casts)), need not be covered.
 
-If an exhaustive `when` without `else` is used as an expression, and no entry matches at run time, which is possible only if a class was changed after the `when` was compiled, it panics. The same applies to a `when` that is used as a statement and MUST be exhaustive.
+If an exhaustive `when` without `else` is used as an expression, and no entry matches at run time, it panics ([9.2.3](09-error-handling.md#923-panics-of-the-language)). This is possible only if a class was changed after the `when` was compiled, or if the subject is `null` in spite of its type ([8.4.9](08-java-interop.md#849-null-checks-of-arguments)). The same applies to a `when` that is used as a statement and MUST be exhaustive.
 
 An implementation SHOULD warn about an entry that can never match, and about an `else` entry that is not needed because the other entries are exhaustive.
 

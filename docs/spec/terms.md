@@ -86,6 +86,7 @@ This list names the section that defines each term of the specification. A term 
 | out | [3.8.2](03-types.md#382-declaration-site-variance) | an *out* position, for variance |
 | overflows | [4.5.2](04-conversions.md#452-integer-arithmetic) |  |
 | overrides | [7.7.5](07-declarations.md#775-overriding) |  |
+| panic | [9.2.1](09-error-handling.md#921-the-effect-of-a-panic) |  |
 | plain | [2.1](02-syntax.md#21-notation-and-terminals) | a plain identifier, as opposed to a quoted one |
 | parameter position | [8.4.7](08-java-interop.md#847-types-in-java) | for wildcards in Java types |
 | position | [8.1.3](08-java-interop.md#813-nullness) | of a type in a Java declaration |
