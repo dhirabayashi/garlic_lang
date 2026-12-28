@@ -1,0 +1,101 @@
+package garlic.compiler.syntax
+
+/** 構文木の要素。字句([Token])か節([SyntaxNode])。範囲は [start] から [end] の直前まで。 */
+sealed interface SyntaxElement {
+    val start: Int
+    val end: Int
+}
+
+/**
+ * 構文木の節。
+ *
+ * [children] の範囲はすき間なく並び、空白・コメント・誤った部分もすべて含む。
+ * 節の前後の空白とコメントは、その節ではなく、それを囲む節に入る。
+ */
+class SyntaxNode(
+    val kind: NodeKind,
+    val children: List<SyntaxElement>,
+    override val start: Int,
+    override val end: Int,
+) : SyntaxElement {
+    /** 子のうち、節だけを並べたもの */
+    val nodes: List<SyntaxNode> get() = children.filterIsInstance<SyntaxNode>()
+
+    /** 子のうち、空白・コメント・誤った文字を除いた字句 */
+    val tokens: List<Token> get() = children.filterIsInstance<Token>().filter { !it.kind.isSkipped }
+
+    fun nodes(kind: NodeKind): List<SyntaxNode> = nodes.filter { it.kind == kind }
+    fun node(kind: NodeKind): SyntaxNode? = nodes.firstOrNull { it.kind == kind }
+    fun token(kind: TokenKind): Token? = tokens.firstOrNull { it.kind == kind }
+}
+
+/** 構文解析の結果。[diagnostics] は、字句解析のエラーも含めて位置の順に並ぶ。 */
+class SyntaxTree(val source: SourceText, val root: SyntaxNode, val diagnostics: List<Diagnostic>) {
+    fun textOf(element: SyntaxElement): String = source.text.substring(element.start, element.end)
+}
+
+/**
+ * 節の種類。式の節の子は、`left` や `callee` のような式の位置に必ず節を持つ。
+ * ソースにその式がなければ、そこに [MISSING] が入る。
+ */
+enum class NodeKind {
+    /** 型か式を 1 つだけ読んだときの根 */
+    FRAGMENT,
+
+    /** 式・型・名前など、あるはずのものがない。長さ 0 */
+    MISSING,
+
+    /** `)` や `>` などの記号がない。長さ 0 */
+    MISSING_TOKEN,
+
+    /** 式や型の位置にある、構文に合わない部分。エラーは報告済み */
+    ERROR,
+
+    /** 回復のために読み飛ばした、余分な字句。式や型の位置には来ない。エラーは報告済み */
+    SKIPPED,
+
+    // 型(2.5)
+    /** [SIMPLE_USER_TYPE] を `.` でつないだもの */
+    USER_TYPE,
+    SIMPLE_USER_TYPE,
+    NULLABLE_TYPE,
+    PARENTHESIZED_TYPE,
+    FUNCTION_TYPE,
+    FUNCTION_TYPE_PARAMETERS,
+    FUNCTION_TYPE_PARAMETER,
+    TYPE_ARGUMENTS,
+    TYPE_PROJECTION,
+
+    // 式(2.6.4 から 2.6.12)
+    /** 演算子 1 つと左右の式。`in` と `?:` と範囲を含む */
+    BINARY_EXPRESSION,
+
+    /** `a shl b`。演算子は識別子 */
+    INFIX_CALL_EXPRESSION,
+    IS_EXPRESSION,
+    AS_EXPRESSION,
+    PREFIX_EXPRESSION,
+
+    /** 後置の `++`・`--`・`!!`・`?` */
+    POSTFIX_EXPRESSION,
+    CALL_EXPRESSION,
+    VALUE_ARGUMENTS,
+    VALUE_ARGUMENT,
+    INDEX_EXPRESSION,
+    MEMBER_EXPRESSION,
+
+    /** `::f`・`String::length`・`String::class` */
+    REFERENCE_EXPRESSION,
+    PARENTHESIZED_EXPRESSION,
+    NAME_EXPRESSION,
+    LITERAL_EXPRESSION,
+    STRING_LITERAL,
+
+    /** `$name` か `${ 式 }` */
+    TEMPLATE,
+    THIS_EXPRESSION,
+    SUPER_EXPRESSION,
+    RETURN_EXPRESSION,
+    BREAK_EXPRESSION,
+    CONTINUE_EXPRESSION,
+}

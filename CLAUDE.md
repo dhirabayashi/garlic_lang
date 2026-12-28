@@ -5,7 +5,7 @@
 ## 現状
 
 - 言語仕様書は全 10 章の草案があり、事例集(`docs/spec/cases/`)もある。標準ライブラリの仕様はまだない
-- 実装はフェーズ 0 の途中(`docs/PLAN.md` 第 11 章)。コンパイラは `compiler/` にあり、今は事例集を読み込むテストの土台と、字句解析(`garlic.compiler.syntax`)がある
+- 実装はフェーズ 0 の途中(`docs/PLAN.md` 第 11 章)。コンパイラは `compiler/` にあり、今は事例集を読み込むテストの土台と、字句解析、構文解析のうち型と式(どちらも `garlic.compiler.syntax`)がある。文・ブロックを含む式・宣言の構文解析はまだない
 - コンパイラは Kotlin(JDK 25)で書き、ビルドは Gradle(`./gradlew build`、テストは `./gradlew test`)
 - ライセンスは Apache-2.0
 

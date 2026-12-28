@@ -140,6 +140,9 @@ enum class TokenKind(val text: String? = null) {
     /** 空白とコメント。構文には関わらない */
     val isTrivia: Boolean get() = this <= BLOCK_COMMENT
 
+    /** 構文解析が読み飛ばす字句。空白とコメントのほか、報告済みの誤った文字を含む */
+    val isSkipped: Boolean get() = this <= INVALID
+
     val isHardKeyword: Boolean get() = this in AS..TRY
 
     companion object {
@@ -165,7 +168,12 @@ enum class TokenKind(val text: String? = null) {
  * - [TokenKind.CHAR_LITERAL]: `Char`
  * - [TokenKind.STRING_TEXT]、[TokenKind.STRING_ESCAPE]: 文字列に加わる内容(`String`)
  */
-data class Token(val kind: TokenKind, val start: Int, val end: Int, val value: Any? = null)
+data class Token(
+    val kind: TokenKind,
+    override val start: Int,
+    override val end: Int,
+    val value: Any? = null,
+) : SyntaxElement
 
 /** 字句解析の結果。[tokens] の範囲を順につなぐと、ソース全体になる。 */
 class LexedSource(val source: SourceText, val tokens: List<Token>, val diagnostics: List<Diagnostic>) {
