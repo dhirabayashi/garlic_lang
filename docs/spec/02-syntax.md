@@ -86,7 +86,7 @@ Rules:
 1. There MUST be no whitespace between `@` and the annotation name.
 2. Semicolons MAY follow an annotation. Therefore an annotation on its own line, which is followed by an inserted semicolon, applies to the declaration on the next line.
 3. Semicolons MUST NOT follow a modifier. A modifier on its own line, such as `private` followed by `fun f()` on the next line, is a compile-time error, because a semicolon is inserted after the identifier `private`.
-4. Annotations may appear only where the grammar names `Annotation` or `FileAnnotation` directly or through `Modifiers`, `ParameterModifiers`, or `TypeParameterModifier`: on declarations, on parameters, on type parameters, on enum entries, and on files. **[Open]** Annotations on expressions, and use-site targets other than `file` (such as `@get:` and `@field:`), are not yet part of the language.
+4. Annotations may appear only where the grammar names `Annotation` or `FileAnnotation` directly or through `Modifiers`, `ParameterModifiers`, `ClassParameterModifiers`, or `TypeParameterModifier`: on declarations, on parameters, on type parameters, on enum entries, and on files. **[Open]** Annotations on expressions, and use-site targets other than `file` (such as `@get:` and `@field:`), are not yet part of the language.
 5. Which modifiers are permitted on which declarations, and how many times, is specified in chapter 7.
 
 ```kotlin
@@ -179,7 +179,8 @@ ClassDeclaration          = ( "class" | "interface" ) identifier [ TypeParameter
                             [ ClassBody | EnumClassBody ] .
 PrimaryConstructor        = [ Modifiers "constructor" ] ClassParameters .
 ClassParameters           = "(" [ ClassParameter { "," ClassParameter } [ "," ] ] ")" .
-ClassParameter            = Modifiers [ "vararg" ] [ "val" | "var" ] identifier ":" Type [ "=" Expression ] .
+ClassParameter            = ClassParameterModifiers [ "val" | "var" ] identifier ":" Type [ "=" Expression ] .
+ClassParameterModifiers   = { Annotation | Modifier | "vararg" } .
 SupertypeList             = Supertype { "," Supertype } .
 Supertype                 = UserType [ ValueArguments ] .
 ClassBody                 = "{" ClassMemberList "}" .
@@ -201,6 +202,7 @@ Rules:
 1. `EnumClassBody` is used if and only if the modifiers include `enum`. Enum entries MUST be separated by commas. Because a semicolon is inserted after the last entry when it ends a line, members may follow the entries on the next line without an explicit `;`.
 2. The `:` that begins the supertype list MUST be on the same line as the end of the part of the header before it: the primary constructor, or else the type parameter list, or else the class name.
 3. A class declared inside a class body is a nested class. **[Open]** Inner classes (Kotlin's `inner`), object declarations and companion objects (`object`, `companion`), and delegation (`by`) are not yet part of the language.
+4. In the parameters of a class, `vararg` may come before or after the other modifiers, as in Kotlin. In any parameter, `vararg` MUST NOT appear more than once.
 
 ```kotlin
 data class Point(val x: Int, val y: Int)

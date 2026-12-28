@@ -179,6 +179,33 @@ fun main() {
 }
 ```
 
+### vararg-and-other-modifiers
+
+Section: [2.4.4](../02-syntax.md#244-classes-and-interfaces), rule 4.
+
+```kotlin
+class A(vararg private val xs: Int) {
+    fun size(): Int = xs.size
+}
+class B(private vararg val xs: Int) {
+    fun size(): Int = xs.size
+}
+
+fun main() {
+    println(A(1, 2).size())            // prints: 2
+    println(B(1, 2, 3).size())         // prints: 3
+}
+```
+
+### repeated-vararg
+
+Section: [2.4.4](../02-syntax.md#244-classes-and-interfaces), rule 4.
+
+```kotlin
+class A(vararg vararg x: Int)          // error
+fun f(vararg vararg x: Int) { }        // error
+```
+
 ### supertype-on-next-line
 
 Section: [2.4.4](../02-syntax.md#244-classes-and-interfaces), rule 2.
