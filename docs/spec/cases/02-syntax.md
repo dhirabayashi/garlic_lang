@@ -879,6 +879,46 @@ fun main() {
 }
 ```
 
+### soft-keywords-in-infix-calls
+
+Section: [2.7.6](../02-syntax.md#276-soft-keywords-as-modifiers).
+
+```kotlin
+class Log(val name: String) {
+    infix fun get(key: Int) { println("$name get $key") }
+    infix fun open(key: Int) { println("$name open $key") }
+    infix fun data(key: Int) { println("$name data $key") }
+    infix fun constructor(key: Int) { println("$name constructor $key") }
+}
+
+fun main() {
+    val data = Log("d")
+    val open = Log("o")
+    data get 1                         // prints: d get 1
+    data open 2                        // prints: d open 2
+    open data 3                        // prints: o data 3
+    data constructor 4                 // prints: d constructor 4
+    data class P(val x: Int)           // "data" is a modifier
+    @Suppress("unused") open class Q   // "open" is a modifier
+    println(P(5).x)                    // prints: 5
+}
+```
+
+### annotation-before-an-expression
+
+Section: [2.7.6](../02-syntax.md#276-soft-keywords-as-modifiers).
+
+```kotlin
+class Log {
+    infix fun get(key: Int) { println(key) }
+}
+
+fun main() {
+    val data = Log()
+    @Suppress("unused") data get 1     // error: an annotation begins a declaration
+}
+```
+
 ### soft-keywords-as-parameters
 
 Section: [2.7.6](../02-syntax.md#276-soft-keywords-as-modifiers).

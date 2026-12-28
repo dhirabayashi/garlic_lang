@@ -642,14 +642,24 @@ Local variable declarations have no accessors, so in a block, `get()` on the lin
 
 ### 2.7.6 Soft keywords as modifiers
 
-At the beginning of a top-level declaration, a class member, or a statement, an identifier that is a `Modifier` soft keyword is a modifier if the next token is another modifier, an annotation, or one of `fun`, `val`, `var`, `class`, `interface`, `constructor`, `get`, and `set` (the last two for property accessors, [2.7.5](#275-property-accessors-after-a-semicolon)). Otherwise it is an ordinary identifier.
+At the beginning of a top-level declaration, a class member, a property accessor, or a statement, an identifier that is a `Modifier` soft keyword begins a sequence of `Modifier` soft keywords and annotations, which continues as far as possible. Semicolons after an annotation belong to the sequence ([2.3](#23-annotations-and-modifiers)). The soft keywords in the sequence are modifiers if the next token after it is one of the following:
 
-In a parameter list (`ClassParameter`, `FunctionValueParameter`, and the parameter of a setter), a modifier soft keyword or `vararg` is a modifier unless the next token is `:`. Therefore `private val x: Int` and `vararg xs: Int` have modifiers, while `data: Int` and `vararg: Int` are parameters named `data` and `vararg`.
+- `fun`, `val`, `var`, `class`, or `interface`
+- in a class body, the soft keyword `constructor`
+- after a property at the top level or in a class body, the soft keyword `get` or `set` ([2.7.5](#275-property-accessors-after-a-semicolon))
+
+Otherwise the identifier is an ordinary identifier. As a statement, `data get key` and `open data x` are therefore infix calls, while `data infix fun f() { }` is a function declaration with two modifiers. A statement that begins with an annotation is always a declaration ([2.6.1](#261-blocks-and-statements)), so `@A data get key` is a compile-time error.
+
+After the name and the type parameters of a class, a sequence of modifiers and annotations that is followed by `constructor` belongs to the primary constructor.
+
+In a parameter list (`ClassParameter`, `FunctionValueParameter`, and the parameter of a setter), a modifier soft keyword or `vararg` is a modifier unless the next token is `:`. Therefore `private val x: Int` and `vararg xs: Int` have modifiers, while `data: Int` and `vararg: Int` are parameters named `data` and `vararg`. Only a `ClassParameter` can have modifiers other than `vararg`, so `fun f(private x: Int)` is a compile-time error.
 
 ```kotlin
 data class P(val x: Int)   // "data" is a modifier
 val data = load()          // "data" is a variable name
 data.forEach { }           // "data" is an identifier
+data get key               // "data" is an identifier: an infix call of "get"
+open data x                // "open" is an identifier: an infix call of "data"
 ```
 
 The other soft keywords are recognized only in the positions where they appear in the grammar: `file` (after `@` in a file annotation), `get` and `set` (property accessors), `init` and `constructor` (class members), `where` (type constraints), `out` and `reified` (type parameters and projections), `vararg` (parameters), and `test` (top-level test declarations). Everywhere else they are ordinary identifiers.
