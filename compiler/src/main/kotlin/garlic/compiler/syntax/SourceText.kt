@@ -26,6 +26,13 @@ class SourceText(val path: String, val text: String, val isMalformed: Boolean = 
         return if (found >= 0) found + 1 else -found - 1
     }
 
+    /** 位置 [offset] の、行の中での番号(1 始まり)。エディターに合わせて UTF-16 の単位で数え、先頭の BOM は数えない */
+    fun columnAt(offset: Int): Int {
+        val line = lineAt(offset)
+        val bom = if (line == 1 && offset > 0 && text.startsWith('\uFEFF')) 1 else 0
+        return offset - lineStarts[line - 1] - bom + 1
+    }
+
     companion object {
         /**
          * UTF-8 のバイト列を読む。UTF-8 として正しくない場合は、最初の誤りの位置を [diagnostics] に加え、

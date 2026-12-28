@@ -1,5 +1,6 @@
 plugins {
     kotlin("jvm") version "2.4.21"
+    application
 }
 
 version = "1.0-SNAPSHOT"
@@ -14,6 +15,12 @@ dependencies {
 
 kotlin {
     jvmToolchain(25)
+}
+
+// `./gradlew installDist` で、compiler/build/install/garlic/bin/garlic ができる
+application {
+    applicationName = "garlic"
+    mainClass = "garlic.compiler.cli.MainKt"
 }
 
 val casesDir = rootProject.layout.projectDirectory.dir("docs/spec/cases")

@@ -1,6 +1,7 @@
 package garlic.compiler
 
 import garlic.compiler.cases.CaseReader
+import garlic.compiler.cli.MemoryClassLoader
 import garlic.compiler.codegen.FileClass
 import garlic.compiler.syntax.SourceText
 import java.io.ByteArrayOutputStream
@@ -19,17 +20,10 @@ import kotlin.test.assertTrue
 class CompilerTest {
     private fun compile(text: String, path: String = "hello.grlc") = Compiler.compile(SourceText(path, text))
 
-    private class Loader(private val classes: Map<String, ByteArray>) : ClassLoader(null) {
-        override fun findClass(name: String): Class<*> {
-            val bytes = classes[name] ?: throw ClassNotFoundException(name)
-            return defineClass(name, bytes, 0, bytes.size)
-        }
-    }
-
     private fun load(result: Compiler.Result): Class<*> {
         assertEquals(emptyList(), result.diagnostics)
         for (bytes in result.classes.values) assertEquals(emptyList(), ClassFile.of().verify(bytes))
-        return Loader(result.classes).loadClass(result.mainClass)
+        return MemoryClassLoader(result.classes).loadClass(result.mainClass)
     }
 
     /** 入口のメソッドを呼び、出力を返す */
