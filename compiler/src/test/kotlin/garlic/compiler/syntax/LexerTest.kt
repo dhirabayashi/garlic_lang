@@ -271,6 +271,11 @@ class LexerTest {
         assertEquals(listOf(IDENTIFIER, AT), kinds("`a`@"))
         assertEquals(listOf(UNDERSCORE, AT), kinds("_@"))
         assertEquals(listOf(AT, IDENTIFIER, COLON, IDENTIFIER), kinds("@file:Suppress"))
+        assertEquals("@ A @ B fun", spell("@A@B fun"))
+        assertEquals("@ p . A @ p . B fun", spell("@p.A@p.B fun"))
+        assertEquals("@ file : A @ file : B <;>", spell("@file:A@file:B"))
+        // 空白があれば、アノテーション名の続きではない
+        assertEquals(listOf(COLON, LABEL, LEFT_BRACE, RIGHT_BRACE), kinds(": a@{}"))
         assertEquals(listOf(LABEL, LEFT_BRACE, IDENTIFIER, RIGHT_BRACE), kinds("lit@{x}"))
     }
 

@@ -157,13 +157,17 @@ class Lexer private constructor(private val source: SourceText) {
                 add(keyword, start)
                 if (keyword in BEFORE_LABEL_REFERENCE) lexLabelReference()
             }
-            text.startsWith("@", pos) -> {
+            text.startsWith("@", pos) && !isInAnnotationName(start) -> {
                 pos++
                 add(LABEL, start, word)
             }
             else -> add(IDENTIFIER, start, word)
         }
     }
+
+    /** 直前が `@`・`.`・`:` の名前は、`@A@B` のようなアノテーション名の一部であり、ラベルにはならない(1.7.3) */
+    private fun isInAnnotationName(start: Int): Boolean =
+        last >= 0 && tokens[last].end == start && tokens[last].kind in BEFORE_ANNOTATION_NAME
 
     private fun reportRemovedKeyword(keyword: TokenKind, start: Int) {
         val hint = REMOVED_KEYWORDS[keyword] ?: return
@@ -600,6 +604,8 @@ class Lexer private constructor(private val source: SourceText) {
 
         /** 1.5.2 の条件 3 */
         private val CONTINUATION = setOf(DOT, QUESTION_DOT, ELVIS, AND_AND, OR_OR)
+
+        private val BEFORE_ANNOTATION_NAME = setOf(AT, DOT, COLON)
 
         private val BEFORE_MEMBER_NAME = setOf(DOT, QUESTION_DOT, COLON_COLON)
 

@@ -494,6 +494,19 @@ fun main() {
 }
 ```
 
+### adjacent-annotations
+
+Section: [1.7.3](../01-lexical-structure.md#173-labels-and-annotations). An identifier directly after `@` or `.` does not form a label.
+
+```kotlin
+@Deprecated@Suppress("unused") fun f(): Int = 1
+@java.lang.Deprecated@Suppress("unused") fun g(): Int = 2
+
+fun main() {
+    println(f() + g())     // prints: 3
+}
+```
+
 ### whitespace-before-a-label-reference
 
 Section: [1.7.3](../01-lexical-structure.md#173-labels-and-annotations).

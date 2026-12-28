@@ -274,7 +274,7 @@ label            = plain_identifier "@" .        /* no whitespace between */
 label_reference  = "@" plain_identifier .        /* no whitespace between */
 ```
 
-- A plain identifier immediately followed by `@` (no whitespace) forms a *label* token, which defines a label: `outer@ for i in 0 ..< n { ... }`.
+- A plain identifier immediately followed by `@` (no whitespace) forms a *label* token, which defines a label: `outer@ for i in 0 ..< n { ... }`. This does not apply if the identifier is immediately preceded by one of the tokens `@`, `.`, and `:` (no whitespace), because it is then part of an annotation name. Therefore `@A@B fun f() { }` has the two annotations `@A` and `@B`, as in Kotlin.
 - Immediately after one of the keywords `break`, `continue`, `return`, `this`, and `super`, an `@` immediately followed by a plain identifier (no whitespace on either side of `@`) forms a *label reference* token: `break@outer`, `this@Outer`.
 - In all other positions, `@` begins an annotation: `@BufferedOutput`, `@file:Suppress("unused")`. In particular, `break @outer` (with a space) is `break` followed by an annotation, which is a compile-time error.
 
