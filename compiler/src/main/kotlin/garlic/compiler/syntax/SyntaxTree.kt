@@ -39,7 +39,7 @@ class SyntaxTree(val source: SourceText, val root: SyntaxNode, val diagnostics: 
  * ソースにその式がなければ、そこに [MISSING] が入る。
  */
 enum class NodeKind {
-    /** 型か式を 1 つだけ読んだときの根 */
+    /** 型か式を 1 つだけ、または文の並びを読んだときの根 */
     FRAGMENT,
 
     /** 式・型・名前など、あるはずのものがない。長さ 0 */
@@ -98,4 +98,36 @@ enum class NodeKind {
     RETURN_EXPRESSION,
     BREAK_EXPRESSION,
     CONTINUE_EXPRESSION,
+
+    // ブロックを含む式(2.6.5、2.6.8、2.6.9、2.6.11)
+    /** `式 else { ... }` */
+    ELSE_EXPRESSION,
+    IF_EXPRESSION,
+    WHEN_EXPRESSION,
+    WHEN_SUBJECT,
+    WHEN_ENTRY,
+
+    /** `式`・`in 式`・`is 型` */
+    WHEN_CONDITION,
+    WHEN_GUARD,
+    LAMBDA_EXPRESSION,
+    LAMBDA_PARAMETERS,
+    ANONYMOUS_FUNCTION,
+    FUNCTION_PARAMETERS,
+    FUNCTION_PARAMETER,
+
+    // 文(2.6.1 から 2.6.3)
+    /** `{` 文の並び `}`。波括弧を忘れた本体では、文 1 つだけを持つ */
+    BLOCK,
+
+    /** `val` か `var` のローカル変数 */
+    VARIABLE_DECLARATION,
+
+    /** `for` の変数・ラムダの引数・分割代入の要素。名前か `_` か [DESTRUCTURING] と、型 */
+    VARIABLE,
+    DESTRUCTURING,
+    ASSIGNMENT,
+    FOR_LOOP,
+    WHILE_LOOP,
+    DO_WHILE_LOOP,
 }

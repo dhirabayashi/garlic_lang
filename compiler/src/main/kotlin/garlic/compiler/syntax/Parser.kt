@@ -6,10 +6,9 @@ import garlic.compiler.syntax.TokenKind.*
 /**
  * 構文解析(仕様書第 2 章)。誤りがあっても止まらず、ソースを完全に復元できる木を作る。
  *
- * 今は型と式だけを読む。ブロックを含む式(`if`・`when`・ラムダ・無名関数・`else` 句)と条件式の制限、
- * 宣言と文はまだない。
+ * 型は [TypeParser] が読む。今はファイル全体と、関数・クラスの宣言(ローカルのものを含む)、アノテーションはまだ読めない。
  */
-internal class Parser private constructor(lexed: LexedSource) : ParserBase(lexed) {
+internal class Parser private constructor(lexed: LexedSource) : TypeParser(lexed) {
 
     private fun fragment(parse: () -> Unit): SyntaxTree {
         parse()
@@ -21,163 +20,23 @@ internal class Parser private constructor(lexed: LexedSource) : ParserBase(lexed
         return finish(FRAGMENT)
     }
 
-    // ---- 型(2.5) ----
-
-    private fun canBeginType(): Boolean = at(IDENTIFIER) || at(LEFT_PAREN)
-
-    /** @param inExpression `is` か `as` の右辺か */
-    private fun type(inExpression: Boolean = false) {
-        if (!canBeginType()) {
-            expected("a type")
-            missing()
-            return
-        }
-        nested(weight = 2) {
-            val start = mark()
-            if (at(LEFT_PAREN)) {
-                parenthesesInType()
-                if (lastNode?.kind == FUNCTION_TYPE_PARAMETERS) {
-                    functionTypeResult(start, inExpression)
-                    return@nested
-                }
-            } else {
-                userType()
-            }
-            if (inExpression && at(QUESTION) && isConditionalOperator()) return@nested // x is A ? b : c
-            nullableSuffix(start)
-            if (atReceiverDot()) {
-                if (at(QUESTION_DOT)) {
-                    if (lastNode!!.kind == NULLABLE_TYPE) reportSecondQuestion()
-                    bumpSplit(QUESTION, DOT)
-                    wrap(start, NULLABLE_TYPE)
-                }
-                bump()
-                parenthesesInType(isFunction = true)
-                functionTypeResult(start, inExpression)
-            }
-            if (!inExpression && invalidBeforeCurrent() == "&" && canBeginType()) { // T & Any(2.5 の規則 5)
-                type()
-                wrap(start, ERROR)
-            }
-        }
-    }
-
-    /** 関数型のレシーバの後の `.` か、`?` と `.` に分ける `?.`(2.7.8) */
-    private fun atReceiverDot(): Boolean = (at(DOT) || at(QUESTION_DOT)) && peek(1) == LEFT_PAREN
-
-    private fun nullableSuffix(start: Int) {
-        if (!eat(QUESTION)) return
-        if (at(QUESTION)) {
-            reportSecondQuestion()
-            val extra = mark()
-            while (eat(QUESTION)) { /* まとめて誤りにする */ }
-            wrap(extra, ERROR)
-        }
-        wrap(start, NULLABLE_TYPE)
-    }
-
-    private fun reportSecondQuestion() = reportCurrent("A type can have only one '?'")
-
-    private fun userType() {
-        val start = mark()
-        simpleUserType()
-        while (at(DOT) && peek(1) != LEFT_PAREN) {
-            bump()
-            if (at(IDENTIFIER)) simpleUserType() else nameAfterDot()
-        }
-        wrap(start, USER_TYPE)
-    }
-
-    private fun simpleUserType() {
-        val start = mark()
-        bump()
-        if (at(LESS)) typeArguments()
-        wrap(start, SIMPLE_USER_TYPE)
-    }
-
-    /**
-     * `(` から `)` までを読む。`->` が続けば [FUNCTION_TYPE_PARAMETERS]、なければ [PARENTHESIZED_TYPE] にする。
-     * かっこで囲んだ型として正しくなければ、`->` を忘れた関数型とみなす。
-     */
-    private fun parenthesesInType(isFunction: Boolean = false) {
-        val start = mark()
-        var count = 0
-        var hasComma = false
-        bracketed(LEFT_PAREN, RIGHT_PAREN) {
-            hasComma = commaList(RIGHT_PAREN, "a type", ::canBeginType) {
-                functionTypeParameter()
-                count++
-            }
-        }
-        wrap(start, FUNCTION_TYPE_PARAMETERS)
-        if (isFunction || at(ARROW) || hasComma || count != 1) return
-        val parameter = lastNode!!.node(FUNCTION_TYPE_PARAMETER)!!
-        if (parameter.token(COLON) != null) return
-
-        replaceLast(lastNode!!.children.flatMap { if (it === parameter) parameter.children else listOf(it) })
-        wrap(start, PARENTHESIZED_TYPE)
-    }
-
-    private fun functionTypeParameter() {
-        val start = mark()
-        if (at(IDENTIFIER) && peek(1) == COLON) {
-            bump()
-            bump()
-        }
-        type()
-        wrap(start, FUNCTION_TYPE_PARAMETER)
-    }
-
-    private fun functionTypeResult(start: Int, inExpression: Boolean) {
-        if (eat(ARROW)) {
-            type(inExpression)
-        } else {
-            // かっこの中に誤りがあれば、関数型のつもりだったとは限らないので、-> は求めない
-            if (lastNode!!.nodes.all { it.kind == FUNCTION_TYPE_PARAMETER }) expected("'->'")
-            missing()
-        }
-        wrap(start, FUNCTION_TYPE)
-    }
-
-    private fun typeArguments() {
-        val start = mark()
-        bump()
-        commaList(GREATER, "a type", { canBeginType() || at(STAR) || at(IN) }, canSkip = false, ::typeProjection)
-        closeAngle()
-        wrap(start, TYPE_ARGUMENTS)
-    }
-
-    /** 型引数などを閉じる `>` を読む。`>=` なら `>` と `=` に分ける(2.7.3) */
-    private fun closeAngle() {
-        if (at(GREATER_EQUAL)) {
-            bumpSplit(GREATER, ASSIGN)
-        } else if (!eat(GREATER)) {
-            expected("'>'")
-            missing(MISSING_TOKEN)
-        }
-    }
-
-    private fun typeProjection() {
-        val start = mark()
-        if (!eat(STAR)) {
-            val isOut = atSoftKeyword("out") && (peek(1) == IDENTIFIER || peek(1) == LEFT_PAREN)
-            if (at(IN) || isOut) bump()
-            type()
-        }
-        wrap(start, TYPE_PROJECTION)
-    }
-
     // ---- 式(2.6.4) ----
 
-    private fun canBeginExpression(): Boolean = canBeginExpression(current.kind)
+    private fun canBeginExpression(): Boolean = canBeginExpression(current.kind) && when (current.kind) {
+        LABEL -> atLambda()
+        FUN -> !(isAtLineStart() && isFunctionDeclaration()) // ( の閉じ忘れの後の、次の宣言
+        else -> true
+    }
 
-    private fun canBeginExpression(kind: TokenKind): Boolean = kind in EXPRESSION_START
+    /** [kind] の字句から式が始まるか。条件式の最上位では、`{` は本体の始まりになる(2.7.1) */
+    private fun canBeginExpression(kind: TokenKind): Boolean =
+        kind in EXPRESSION_START && !(isInCondition && (kind == LEFT_BRACE || kind == LABEL))
 
     /** 式を読む。式の後の代入は文にしか書けないので、ここで誤りにする(2.6.2) */
     private fun expression() = nested {
         val start = mark()
-        binary(LOWEST)
-        if (current.kind !in ASSIGNMENT_OPERATORS) return@nested
+        expressionWithoutAssignment()
+        if (current.kind !in ASSIGNMENT_OPERATORS || atFatArrow()) return@nested
         reportCurrent("An assignment is a statement and cannot be used as an expression")
         while (current.kind in ASSIGNMENT_OPERATORS) {
             bump()
@@ -185,6 +44,29 @@ internal class Parser private constructor(lexed: LexedSource) : ParserBase(lexed
         }
         wrap(start, ERROR)
     }
+
+    private fun expressionWithoutAssignment() {
+        val start = mark()
+        binary(LOWEST)
+        var count = 0
+        while (mode != Mode.UNBRACED_BODY && at(ELSE) && peek(1) != ARROW) { // else -> は when の枝
+            // if (c) -1 else 1 の else は、条件の else 句ではなく、波括弧を忘れた if のもの
+            if (isInCondition && (peek(1) != LEFT_BRACE || peek((closing(1) ?: break) + 1) != LEFT_BRACE)) break
+            when {
+                count > 0 -> reportCurrent("An expression can have only one 'else' clause")
+                isInCondition -> reportCurrent("An 'else' clause in a condition must be enclosed in parentheses")
+                lastNode!!.end == blockExpressionEnd ->
+                    reportCurrent("To add an 'else' clause to an 'if' or 'when' expression, enclose the expression in parentheses")
+            }
+            bump()
+            body("'else' after an expression must be followed by a block")
+            wrap(start, ELSE_EXPRESSION)
+            count++
+        }
+    }
+
+    /** 最後に読んだ `if` か `when` の式の終わり。かっこで囲まずに `else` 句を付けた誤りを見分ける(2.7.4) */
+    private var blockExpressionEnd = -1
 
     /** 優先順位が [min] 以上の演算子だけを読む。数が大きいほど強く結び付く */
     private fun binary(min: Int): Unit = nested {
@@ -219,7 +101,9 @@ internal class Parser private constructor(lexed: LexedSource) : ParserBase(lexed
         if ((kind == LESS || kind == GREATER) && peek(1) == kind) return Operator(INFIX, isValid = false, ::shift)
         BINARY_PRECEDENCE[kind]?.let { precedence ->
             return Operator(precedence) { start ->
+                val token = current
                 bump()
+                joinOperandOnNextLine(token)
                 binary(precedence + 1)
                 wrap(start, BINARY_EXPRESSION)
                 val hasInvalidOperand = lastNode!!.nodes.any { it.kind == BINARY_EXPRESSION && it.tokens.isEmpty() }
@@ -229,8 +113,7 @@ internal class Parser private constructor(lexed: LexedSource) : ParserBase(lexed
             }
         }
         return when (kind) {
-            // 後に , や . などが続く名前は、infix 関数ではなく、, を書き忘れた次の要素とみなす
-            IDENTIFIER -> if (peek(1) in NOT_AFTER_INFIX) null else Operator(INFIX) { start ->
+            IDENTIFIER -> if (!isInfixFunction()) null else Operator(INFIX) { start ->
                 bump()
                 binary(INFIX + 1)
                 wrap(start, INFIX_CALL_EXPRESSION)
@@ -241,9 +124,69 @@ internal class Parser private constructor(lexed: LexedSource) : ParserBase(lexed
         }
     }
 
+    /** 今の名前が infix 関数か。違えば、`,` やセミコロンや `{` を書き忘れて次に続いた名前とみなす */
+    private fun isInfixFunction(): Boolean {
+        val next = peek(1)
+        if (next == LEFT_PAREN && peek(2) == RIGHT_PAREN) return false // f() は呼び出し
+        if (next !in END_OF_STATEMENT && !canBeginExpression(next)) return false
+        // if (c) f(x) と for x in xs f(x) は、後に本体の { がなければ、波括弧を忘れた本体とみなす
+        if (!isInCondition || conditionStart < 0) return true
+        val left = lastNode!!
+        val isAfterParentheses = left.kind == PARENTHESIZED_EXPRESSION && left.start == conditionStart
+        return !isAfterParentheses && next != LEFT_PAREN || hasBodyAhead()
+    }
+
+    /** 読んでいる条件式の始まり。後に本体が来ない `do`-`while` の条件では -1 */
+    private var conditionStart = -1
+
+    /** 条件の後に、かっこの外の `{` があるか。同じ条件の中では結果が変わらないので、覚えておく */
+    private fun hasBodyAhead(): Boolean {
+        if (bodySearchedFor != conditionStart) {
+            hasBody = findBody()
+            bodySearchedFor = conditionStart
+        }
+        return hasBody
+    }
+
+    private var bodySearchedFor = -1
+    private var hasBody = false
+
+    private fun findBody(): Boolean {
+        var depth = 0
+        var initializers = 0 // 入れ子の if val x = ...; の数。その ; では条件が終わらない
+        var n = 1
+        while (true) {
+            when (peek(n)) {
+                LEFT_BRACE -> if (depth == 0) return true else depth++
+                LEFT_PAREN, LEFT_BRACKET, STRING_START, TEMPLATE_START -> depth++
+                RIGHT_PAREN, RIGHT_BRACKET, RIGHT_BRACE, STRING_END, TEMPLATE_END -> if (--depth < 0) return false
+                IF -> if (depth == 0 && (peek(n + 1) == VAL || peek(n + 1) == VAR)) initializers++
+                SEMICOLON -> if (depth == 0 && initializers-- == 0) return false
+                ELSE -> if (depth == 0) return false
+                END_OF_FILE -> return false
+                else -> {}
+            }
+            n++
+        }
+    }
+
+    /** 行末の `>` と `*` の後には、セミコロンが挿入される(1.5.3)。報告したうえで、次の行を右辺として読めるようにする */
+    private fun joinOperandOnNextLine(operator: Token) {
+        if (!at(SEMICOLON) || current.start != current.end || !canBeginExpression(peek(1))) return
+        report(
+            operator.start, peekToken(1).end,
+            "A line that ends with '${textOf(operator)}' ends the statement; to continue the expression, enclose it in parentheses",
+        )
+        bump()
+    }
+
     private fun typeOperator(precedence: Int, node: NodeKind) = Operator(precedence) { start ->
         bump()
-        type(inExpression = true)
+        if (mode == Mode.WHEN_CONDITION) {
+            hasReadArrowInCondition = typeBeforeArrow(TypeContext.IN_EXPRESSION_BEFORE_ARROW)
+        } else {
+            type(TypeContext.IN_EXPRESSION)
+        }
         wrap(start, node)
         if (at(QUESTION) && isConditionalOperator()) conditionalOperator(start) // type が読まずに残した ?
     }
@@ -304,8 +247,9 @@ internal class Parser private constructor(lexed: LexedSource) : ParserBase(lexed
         val mark = mark()
         primary()
         val start = skipBlank(mark)
-        if (lastNode!!.kind in JUMPS && current.kind in SUFFIX_START) {
-            reportCurrent("'${textOf(lastNode!!.tokens.first())}' cannot be followed by ${describeCurrent()}")
+        if (lastNode!!.kind in WITHOUT_SUFFIX && (current.kind in SUFFIX_START || atLambda())) {
+            val keyword = textOf(lastNode!!.tokens.first())
+            reportCurrent("'$keyword' cannot be followed by ${describeCurrent()}; enclose the '$keyword' expression in parentheses")
         }
         while (true) {
             when (current.kind) {
@@ -354,7 +298,12 @@ internal class Parser private constructor(lexed: LexedSource) : ParserBase(lexed
                         reportCurrent("Type arguments can only follow a name")
                     }
                     if (!attempt(::typeArgumentsInExpression)) return
-                    if (at(LEFT_PAREN)) call(start) else reference(start)
+                    if (at(COLON_COLON)) reference(start) else call(start)
+                }
+                LEFT_BRACE, LABEL -> {
+                    if (!atLambda()) return
+                    if (lastNode!!.kind == CALL_EXPRESSION) reportCurrent("A call can have only one trailing lambda")
+                    call(start)
                 }
                 else -> return
             }
@@ -366,7 +315,7 @@ internal class Parser private constructor(lexed: LexedSource) : ParserBase(lexed
     /** `<` が比較でなく型引数の始まりなら読む(2.7.2) */
     private fun typeArgumentsInExpression(): Boolean {
         typeArguments()
-        return at(LEFT_PAREN) || at(COLON_COLON)
+        return at(LEFT_PAREN) || at(COLON_COLON) || atLambda()
     }
 
     /**
@@ -382,8 +331,14 @@ internal class Parser private constructor(lexed: LexedSource) : ParserBase(lexed
         return found
     }
 
+    /** 今の字句からラムダが始まるか。条件式の最上位には、ラムダを書けない(2.7.1) */
+    private fun atLambda(): Boolean =
+        !isInCondition && (at(LEFT_BRACE) || at(LABEL) && peek(1) == LEFT_BRACE)
+
+    /** 引数と末尾ラムダのうち、あるものを読む。今の字句から、少なくとも一方が始まること */
     private fun call(start: Int) {
-        valueArguments()
+        if (at(LEFT_PAREN)) valueArguments()
+        if (atLambda()) lambda()
         wrap(start, CALL_EXPRESSION)
     }
 
@@ -420,33 +375,11 @@ internal class Parser private constructor(lexed: LexedSource) : ParserBase(lexed
         wrap(start, REFERENCE_EXPRESSION)
     }
 
-    private fun nameAfterDot() = name("a name")
-
-    private fun name(what: String) {
-        when {
-            at(IDENTIFIER) -> bump()
-            current.kind.isHardKeyword && !isAtLineStart() -> {
-                val word = textOf(current)
-                reportCurrent(
-                    if (at(CLASS)) "'class' is a keyword; for a class reference, write 'T::class'"
-                    else "'$word' is a keyword; to use a member with this name, write `$word`"
-                )
-                val start = mark()
-                bump()
-                wrap(start, ERROR)
-            }
-            else -> {
-                expected(what)
-                missing()
-            }
-        }
-    }
-
     /**
      * 今の `?` が、Garlic にない `c ? a : b` の `?` か。
      * 後ろに式が続き、同じ入れ子の中に `:` があれば、そうみなす。
      */
-    private fun isConditionalOperator(): Boolean {
+    override fun isConditionalOperator(): Boolean {
         if (!canBeginExpression(peek(1)) || current.start in notConditional) return false
         val passed = mutableListOf(current.start)
         return hasColonAhead(passed).also { if (!it) notConditional += passed }
@@ -462,7 +395,8 @@ internal class Parser private constructor(lexed: LexedSource) : ParserBase(lexed
         while (true) {
             when (peek(n)) {
                 QUESTION -> if (depth == 0) passed += peekToken(n).start
-                LEFT_PAREN, LEFT_BRACKET, LEFT_BRACE, STRING_START, TEMPLATE_START -> depth++
+                LEFT_BRACE -> if (depth == 0 && isInCondition) return false else depth++
+                LEFT_PAREN, LEFT_BRACKET, STRING_START, TEMPLATE_START -> depth++
                 RIGHT_PAREN, RIGHT_BRACKET, RIGHT_BRACE, STRING_END, TEMPLATE_END -> if (--depth < 0) return false
                 COLON -> if (depth == 0) return true
                 COMMA, ASSIGN, ARROW, SEMICOLON, FUN, VAL, VAR -> if (depth == 0) return false
@@ -529,12 +463,32 @@ internal class Parser private constructor(lexed: LexedSource) : ParserBase(lexed
                 if (canBeginExpression()) expression()
                 wrap(start, ERROR)
             }
-            TRY, CATCH, FINALLY -> single(ERROR)
+            TRY, CATCH, FINALLY -> tryStatement()
+            IF -> ifExpression()
+            WHEN -> whenExpression()
+            FUN -> anonymousFunction()
+            LEFT_BRACE, LABEL -> if (atLambda()) {
+                lambda()
+            } else {
+                expected("an expression")
+                missing()
+            }
             else -> {
                 expected("an expression")
                 missing()
             }
         }
+    }
+
+    /** Garlic にない `try { } catch (e: E) { } finally { }`。字句解析が報告しているので、黙って読む */
+    private fun tryStatement() {
+        val start = mark()
+        while (at(TRY) || at(CATCH) || at(FINALLY)) {
+            bump()
+            if (at(LEFT_PAREN)) bracketed(LEFT_PAREN, RIGHT_PAREN) { skipGarbage(stopAtComma = false) }
+            if (at(LEFT_BRACE)) block()
+        }
+        wrap(start, ERROR)
     }
 
     private fun single(kind: NodeKind) {
@@ -575,50 +529,567 @@ internal class Parser private constructor(lexed: LexedSource) : ParserBase(lexed
         wrap(start, STRING_LITERAL)
     }
 
-    // ---- コンマ区切りの並び ----
+    // ---- if と when(2.6.8、2.6.9) ----
+
+    /** 条件を読む(2.7.1) */
+    private fun condition(hasBody: Boolean = true) = inCondition(if (hasBody) current.start else -1, ::expression)
+
+    /** @param start 本体がすぐ後に来る条件の始まり。初期化文など、すぐ後に来ないものでは -1 */
+    private fun inCondition(start: Int, parse: () -> Unit) = withMode(Mode.CONDITION) {
+        val savedStart = conditionStart
+        val savedSearch = bodySearchedFor
+        val savedResult = hasBody
+        conditionStart = start
+        parse()
+        conditionStart = savedStart
+        bodySearchedFor = savedSearch
+        hasBody = savedResult
+    }
+
+    /** 本体のブロックを読む。波括弧を忘れた本体は、[message] で報告し、文 1 つのブロックとして読む */
+    private fun body(message: String) {
+        joinBraceOnNextLine()
+        if (at(LEFT_BRACE)) {
+            block()
+        } else if (canBeginStatement()) {
+            reportCurrent(message)
+            val start = mark()
+            nested { withMode(Mode.UNBRACED_BODY, ::statement) }
+            wrap(start, BLOCK)
+        } else {
+            when {
+                at(ELSE) -> reportCurrent(message)
+                at(SEMICOLON) && (canBeginExpression(peek(1)) || peek(1) in DECLARATION_OR_LOOP) -> reportPrevious(message) // 次の行に本体のつもりの文がある
+                else -> expected("'{'")
+            }
+            missing()
+        }
+    }
+
+    /** 次の行の `{` を、報告したうえでヘッダの続きとして読めるようにする */
+    private fun joinBraceOnNextLine() {
+        if (!at(SEMICOLON) || current.start != current.end || peek(1) != LEFT_BRACE) return
+        bump()
+        reportCurrent("'{' must be on the same line as the end of the header")
+    }
 
     /**
-     * [close] の手前まで、[item] をコンマ区切りで読む。最後のコンマは省略できる。
-     *
-     * @param what 要素の呼び名。エラーに使う
-     * @param canBegin 今の字句から要素が始まるか。true なら [item] は字句を 1 つ以上読む
-     * @param canSkip 余分な字句を読み飛ばして続けるか
-     * @return コンマがあったか
+     * 条件の後に `{ ... } { ... }` と 2 つ続くなら、最初のものは条件のつもりの末尾ラムダとみなし、報告して読み飛ばす(2.7.1)。
+     * 正しいコードでは、本体のすぐ後に `{` は続かない。
      */
-    private fun commaList(
-        close: TokenKind, what: String, canBegin: () -> Boolean, canSkip: Boolean = true, item: () -> Unit,
-    ): Boolean {
-        fun isAtClose() = at(close) || close == GREATER && at(GREATER_EQUAL)
-        var hasComma = false
-        if (isAtClose()) {
-            if (close == GREATER) { // 型引数は 1 つ以上必要
-                expected(what)
+    private fun lambdaBeforeBody() {
+        while (!isInCondition && at(LEFT_BRACE) && closing()?.let { peek(it + 1) } == LEFT_BRACE) {
+            reportCurrent("A lambda in a condition must be in parentheses: (xs.any { ... }); only one block can follow the condition")
+            val start = mark()
+            block()
+            wrap(start, SKIPPED)
+        }
+    }
+
+    private fun ifExpression() {
+        // else if の連鎖は、長くてもスタックを使わないように繰り返しで読む
+        val marks = ArrayList<Int>()
+        while (true) {
+            marks += mark()
+            bump()
+            ifHeader()
+            lambdaBeforeBody()
+            body("The body of 'if' must be a block: if c { ... }")
+            if (!eat(ELSE)) break
+            if (at(IF)) continue
+            body("'else' must be followed by a block or 'if'")
+            break
+        }
+        for (start in marks.asReversed()) wrap(start, IF_EXPRESSION)
+        blockExpressionEnd = lastNode!!.end
+    }
+
+    private fun ifHeader() {
+        val start = mark()
+        if (at(LEFT_PAREN) && (peek(1) == VAL || peek(1) == VAR)) {
+            reportCurrent("Remove the parentheses: if val x = f(); c { ... }")
+            bracketed(LEFT_PAREN, RIGHT_PAREN) {
+                localVariable()
+                eat(SEMICOLON)
+                expression()
+            }
+            return
+        }
+        if (at(VAL) || at(VAR)) {
+            inCondition(-1, ::localVariable)
+            if (!eat(SEMICOLON)) {
+                expected("';' and a condition")
+                missing(MISSING_TOKEN)
+            }
+        }
+        condition()
+        if (at(SEMICOLON) && current.start < current.end) { // if f(); c { }
+            val statement = lastNode!!
+            if (statement.kind != ERROR) { // if x = f(); c { } は、代入のエラーだけにする
+                report(statement.start, statement.end, "Only a 'val' or 'var' declaration can precede ';' in 'if'")
+            }
+            bump()
+            wrap(start, SKIPPED)
+            condition()
+        }
+    }
+
+    private fun whenExpression() {
+        val start = mark()
+        bump()
+        val hasSubject = !at(LEFT_BRACE)
+        if (hasSubject) {
+            whenSubject()
+            lambdaBeforeBody()
+        }
+        joinBraceOnNextLine()
+        if (at(LEFT_BRACE)) {
+            braced { whenEntries(hasSubject) }
+        } else {
+            expected("'{'")
+            missing(MISSING_TOKEN)
+        }
+        wrap(start, WHEN_EXPRESSION)
+        blockExpressionEnd = lastNode!!.end
+    }
+
+    private fun whenSubject() {
+        val start = mark()
+        if (at(VAR)) reportCurrent("The variable of 'when' must be declared with 'val'")
+        if (eat(VAL) || eat(VAR)) {
+            name("a variable name")
+            if (eat(COLON)) type()
+            if (!eat(ASSIGN)) {
+                expected("'='")
+                missing(MISSING_TOKEN)
+            }
+        }
+        condition()
+        wrap(start, WHEN_SUBJECT)
+    }
+
+    private fun whenEntries(hasSubject: Boolean) {
+        var hasElse = false
+        separatedList("a 'when' entry", { canBeginExpression() || at(ELSE) || current.kind in CONDITION_OPERATORS }) {
+            if (hasElse) reportCurrent("The 'else' entry must be the last entry, and there can be only one")
+            if (at(ELSE)) hasElse = true
+            whenEntry(hasSubject)
+        }
+    }
+
+    private fun whenEntry(hasSubject: Boolean) {
+        val start = mark()
+        val isElse = eat(ELSE)
+        var count = 0
+        var hasReadArrow = false
+        if (!isElse) {
+            do {
+                hasReadArrow = whenCondition()
+                count++
+            } while (!hasReadArrow && eat(COMMA) && !at(ARROW))
+        }
+        if (!hasReadArrow && at(IF)) {
+            when {
+                isElse -> reportCurrent("The 'else' entry cannot have a guard")
+                !hasSubject -> reportCurrent("A guard needs a 'when' with a subject; use '&&'")
+                count > 1 -> reportCurrent("A guard can follow only a single condition")
+            }
+            val guard = mark()
+            bump()
+            expression()
+            wrap(guard, WHEN_GUARD)
+        }
+        if (hasReadArrow || arrow("condition")) {
+            whenEntryBody()
+        } else {
+            expected("'->'")
+            skipGarbage(stopAtComma = false)
+            missing()
+        }
+        wrap(start, WHEN_ENTRY)
+    }
+
+    /** 区切りの `->` を読む。次の行にあれば、報告したうえで読む */
+    private fun arrow(before: String): Boolean {
+        if (at(SEMICOLON) && peek(1) == ARROW) {
+            bump()
+            reportCurrent("'->' must be on the same line as the end of the $before")
+        }
+        if (atFatArrow()) {
+            report(current.start, peekToken(1).end, "Garlic uses '->', not '=>'")
+            bump()
+            bump()
+            return true
+        }
+        return eat(ARROW)
+    }
+
+    /** `->` のつもりで書いた `=>` か */
+    private fun atFatArrow(): Boolean = at(ASSIGN) && peek(1) == GREATER && peekToken(1).start == current.end
+
+    /** 枝の条件の式の中で、最後の型が区切りの `->` まで読んでしまったか */
+    private var hasReadArrowInCondition = false
+
+    private tailrec fun endsWithMissing(node: SyntaxNode): Boolean =
+        node.kind == MISSING || endsWithMissing(node.children.lastOrNull() as? SyntaxNode ?: return false)
+
+    /** @return 区切りの `->` まで読んでしまったか。[typeBeforeArrow] を参照 */
+    private fun whenCondition(): Boolean {
+        val start = mark()
+        var hasReadArrow = false
+        when (current.kind) {
+            IS, NOT_IS -> {
+                bump()
+                hasReadArrow = typeBeforeArrow()
+            }
+            IN, NOT_IN -> {
+                bump()
+                expression()
+            }
+            else -> {
+                hasReadArrowInCondition = false
+                withMode(Mode.WHEN_CONDITION, ::expression)
+                hasReadArrow = hasReadArrowInCondition
+            }
+        }
+        // is (A) -> f(x) の f は型として読んだので、本体の残りだけを読んでも意味がない
+        if (hasReadArrow && !endsWithMissing(lastNode!!)) skipGarbage(stopAtComma = false)
+        wrap(start, WHEN_CONDITION)
+        return hasReadArrow
+    }
+
+    private fun whenEntryBody() = when {
+        at(LEFT_BRACE) -> block()
+        canBeginStatement() -> statement()
+        else -> {
+            if (lastNode?.kind != WHEN_CONDITION) expected("an expression or a block")
+            missing()
+        }
+    }
+
+    // ---- ラムダと無名関数(2.6.11) ----
+
+    private fun lambda() {
+        val start = mark()
+        eat(LABEL)
+        braced {
+            lambdaParameters()
+            statementList()
+        }
+        wrap(start, LAMBDA_EXPRESSION)
+    }
+
+    /** 引数と `->` があれば読む。引数の並びの後に `->` が来るときだけ、引数とみなす(規則 1) */
+    private fun lambdaParameters() {
+        val start = mark()
+        var hasReadArrow = false
+        val isExplicit = at(ARROW) || (at(IDENTIFIER) || at(UNDERSCORE) || at(LEFT_PAREN)) &&
+            attempt(::parametersBeforeArrow)
+        when {
+            isExplicit -> arrow("parameters")
+            looksLikeParameters() -> { // 引数のつもりで読んで、誤りを報告する
+                do {
+                    hasReadArrow = variable(isLambdaParameter = true)
+                } while (!hasReadArrow && eat(COMMA) && !at(ARROW))
+                if (!hasReadArrow && !arrow("parameters")) {
+                    expected("'->'")
+                    missing(MISSING_TOKEN)
+                }
+            }
+            else -> return
+        }
+        wrap(start, LAMBDA_PARAMETERS)
+    }
+
+    /** コンマで区切った名前か分割代入の後に `:` があるか。文にはない形なので、誤りのある引数とみなせる */
+    private fun looksLikeParameters(): Boolean {
+        var n = 0
+        while (true) {
+            when (peek(n)) {
+                IDENTIFIER, UNDERSCORE -> n++
+                LEFT_PAREN -> n = (closing(n) ?: return false) + 1
+                else -> return false
+            }
+            when (peek(n)) {
+                COLON -> return true
+                COMMA -> n++
+                else -> return false
+            }
+        }
+    }
+
+    /** 試し読みの中で、引数の並びを読む。後に `->` があれば true */
+    private fun parametersBeforeArrow(): Boolean {
+        do {
+            if (!at(IDENTIFIER) && !at(UNDERSCORE) && !at(LEFT_PAREN)) return false
+            variable(isLambdaParameter = true)
+        } while (eat(COMMA) && !at(ARROW))
+        return at(ARROW) || at(SEMICOLON) && peek(1) == ARROW || atFatArrow()
+    }
+
+    /** `for` の変数かラムダの引数。@return [typeBeforeArrow] を参照 */
+    private fun variable(isLambdaParameter: Boolean): Boolean {
+        val start = mark()
+        if (!isLambdaParameter && (at(VAL) || at(VAR))) {
+            reportCurrent("Remove '${textOf(current)}': the variable of 'for' is declared without it")
+            single(SKIPPED)
+        }
+        val isDestructuring = at(LEFT_PAREN)
+        if (isDestructuring) destructuring() else if (!eat(UNDERSCORE)) name("a variable name")
+        var hasReadArrow = false
+        if ((isLambdaParameter || !isDestructuring) && eat(COLON)) {
+            if (isLambdaParameter) hasReadArrow = typeBeforeArrow() else type()
+        }
+        wrap(start, VARIABLE)
+        return hasReadArrow
+    }
+
+    private fun destructuring() {
+        val start = mark()
+        bracketed(LEFT_PAREN, RIGHT_PAREN) {
+            if (at(RIGHT_PAREN)) {
+                expected("a variable name")
                 missing()
             }
-            return false
-        }
-        while (!isAtClose()) {
-            if (canBegin()) {
-                item()
-            } else {
-                expected(what)
-                missing()
-                if (!at(COMMA) && !(canSkip && skipGarbage())) break
+            commaList(RIGHT_PAREN, "a variable name", { at(IDENTIFIER) || at(UNDERSCORE) }) {
+                val entry = mark()
+                bump()
+                if (eat(COLON)) type()
+                wrap(entry, VARIABLE)
             }
-            if (eat(COMMA)) {
-                hasComma = true
-                continue
-            }
-            if (isAtClose()) break
-            expected("',' or '${close.text}'")
-            if (canBegin()) continue // , の書き忘れとみなす
-            if (!canSkip || !skipGarbage()) break
-            if (eat(COMMA)) hasComma = true
         }
-        return hasComma
+        wrap(start, DESTRUCTURING)
+    }
+
+    private fun anonymousFunction() {
+        val start = mark()
+        bump()
+        if (at(LESS)) {
+            reportCurrent("A function used as an expression cannot have type parameters")
+            val parameters = mark()
+            typeArguments()
+            wrap(parameters, SKIPPED)
+        }
+        if (at(IDENTIFIER) || hasParenthesizedReceiver()) {
+            val receiver = mark()
+            if (!receiverType()) { // fun f() や fun A.f()
+                val name = lastNode!!
+                report(name.start, name.end, "A function used as an expression cannot have a name")
+                wrap(receiver, SKIPPED)
+            }
+        }
+        if (at(LEFT_PAREN)) {
+            functionParameters()
+        } else {
+            expected("'('")
+            missing()
+        }
+        if (eat(COLON)) type()
+        if (eat(ASSIGN)) {
+            expression()
+        } else {
+            body("The body of a function must be a block or begin with '='")
+        }
+        wrap(start, ANONYMOUS_FUNCTION)
+    }
+
+    /** `fun (A).()` のように、`fun` の後のかっこが引数リストではなくレシーバの型か */
+    private fun hasParenthesizedReceiver(): Boolean {
+        if (!at(LEFT_PAREN)) return false
+        val next = closing()?.let { peek(it + 1) }
+        return next == DOT || next == QUESTION_DOT || next == QUESTION
+    }
+
+    private fun functionParameters() {
+        val start = mark()
+        bracketed(LEFT_PAREN, RIGHT_PAREN) {
+            commaList(RIGHT_PAREN, "a parameter", { at(IDENTIFIER) }) {
+                val parameter = mark()
+                if (atSoftKeyword("vararg") && peek(1) != COLON) bump() // 2.7.6
+                name("a parameter name")
+                if (eat(COLON)) {
+                    type()
+                } else {
+                    expected("':' and a type")
+                    missing()
+                }
+                if (eat(ASSIGN)) expression()
+                wrap(parameter, FUNCTION_PARAMETER)
+            }
+        }
+        wrap(start, FUNCTION_PARAMETERS)
+    }
+
+    // ---- 文(2.6.1 から 2.6.3) ----
+
+    private fun canBeginStatement(): Boolean = when (current.kind) {
+        VAL, VAR, FOR, WHILE, DO, LABEL -> true
+        FUN -> false // 文の先頭の fun は関数の宣言(2.6.11 の規則 3)
+        else -> canBeginExpression()
+    }
+
+    private fun block() {
+        val start = mark()
+        braced(::statementList)
+        wrap(start, BLOCK)
+    }
+
+    private fun statementList() = separatedList("a statement", ::canBeginStatement, ::statement)
+
+    /** `}` か終わりまで、[item] をセミコロン区切りで読む(2.1.1) */
+    private fun separatedList(what: String, canBegin: () -> Boolean, item: () -> Unit) {
+        while (true) {
+            while (eat(SEMICOLON)) { /* 空の文 */ }
+            if (current.kind in END_OF_LIST) return
+            val first = current
+            when {
+                canBegin() -> item()
+                at(ELSE) -> elseOnNextLine()
+                else -> {
+                    if (invalidBeforeCurrent() == null) reportCurrent("Expected $what, but found ${describeCurrent()}")
+                    skipGarbage(stopAtComma = false)
+                }
+            }
+            if (current === first) single(SKIPPED) // 必ず先に進む
+            if (at(SEMICOLON) || current.kind in END_OF_LIST) continue
+            expected("a new line or ';'")
+            if (!canBegin()) skipGarbage(stopAtComma = false)
+        }
+    }
+
+    /** `if` の `}` の次の行に書いた `else`(1.9) */
+    private fun elseOnNextLine() {
+        val before = if (previousKind == RIGHT_BRACE) "the '}'" else "the expression"
+        reportCurrent("'else' must be on the same line as the end of $before before it")
+        val start = mark()
+        bump()
+        if (at(IF)) ifExpression() else body("'else' must be followed by a block or 'if'")
+        wrap(start, SKIPPED)
+    }
+
+    private fun statement() {
+        while (at(LABEL) && peek(1) !in LOOPS && peek(1) != LEFT_BRACE) {
+            reportCurrent("A label can be put only on a loop or a lambda")
+            single(SKIPPED)
+        }
+        val start = mark()
+        when {
+            at(VAL) || at(VAR) -> localVariable()
+            current.kind in LOOPS || at(LABEL) && peek(1) in LOOPS -> loop()
+            else -> {
+                expressionWithoutAssignment()
+                if (current.kind !in ASSIGNMENT_OPERATORS) return
+                if (!isAssignable(lastNode!!)) {
+                    reportCurrent("The left side of '${textOf(current)}' must be a variable, a property, or an indexed element")
+                }
+                bump()
+                expression()
+                wrap(start, ASSIGNMENT)
+            }
+        }
+    }
+
+    private fun localVariable() {
+        val start = mark()
+        bump()
+        if (at(LEFT_PAREN)) {
+            destructuring()
+        } else {
+            name("a variable name")
+            if (eat(COLON)) type()
+        }
+        if (eat(ASSIGN)) expression()
+        wrap(start, VARIABLE_DECLARATION)
+    }
+
+    private fun loop() {
+        val start = mark()
+        eat(LABEL)
+        when (current.kind) {
+            FOR -> {
+                bump()
+                forHeader()
+                lambdaBeforeBody()
+                body("The body of 'for' must be a block: for x in xs { ... }")
+                wrap(start, FOR_LOOP)
+            }
+            WHILE -> {
+                bump()
+                condition()
+                lambdaBeforeBody()
+                body("The body of 'while' must be a block: while c { ... }")
+                wrap(start, WHILE_LOOP)
+            }
+            else -> {
+                bump()
+                body("The body of 'do' must be a block: do { ... } while c")
+                if (at(SEMICOLON) && peek(1) == WHILE) {
+                    bump()
+                    reportCurrent("The 'while' of 'do' must be on the same line as '}'")
+                }
+                if (eat(WHILE)) {
+                    condition(hasBody = false)
+                } else {
+                    expected("'while'")
+                    missing()
+                }
+                wrap(start, DO_WHILE_LOOP)
+            }
+        }
+    }
+
+    private fun forHeader() {
+        // for (a, b) in xs でなければ、かっこは Kotlin・Java・C の書き方
+        val close = if (at(LEFT_PAREN)) closing() else null
+        val name = if (peek(1) == VAL || peek(1) == VAR) 2 else 1
+        val isUnclosed = at(LEFT_PAREN) && close == null && peek(name) == IDENTIFIER && peek(name + 1) == IN // 書きかけの for (x in
+        if (!isUnclosed && (close == null || peek(close + 1) == IN)) {
+            forVariableAndIterable(::condition)
+            return
+        }
+        val inside = if (close == null) emptySet() else tokensInParentheses(close)
+        if (close == null || IN in inside && SEMICOLON !in inside) {
+            reportCurrent("Remove the parentheses: for x in xs { ... }")
+            bracketed(LEFT_PAREN, RIGHT_PAREN) { forVariableAndIterable(::expression) }
+            return
+        }
+        reportCurrent(
+            if (SEMICOLON in inside) "Garlic has no 'for (init; condition; update)'; use 'for i in 0 ..< n { ... }' or 'while'"
+            else "Write the loop as: for x in xs { ... }"
+        )
+        missing()
+        missing()
+        val start = mark()
+        repeat(close + 1) { bump() }
+        wrap(start, SKIPPED)
+    }
+
+    /** 今の `(` から [close] 個先の `)` までの、すぐ内側の字句の種類 */
+    private fun tokensInParentheses(close: Int): Set<TokenKind> {
+        val kinds = HashSet<TokenKind>()
+        var n = 1
+        while (n < close) {
+            kinds += peek(n)
+            n = (closing(n) ?: n) + 1
+        }
+        return kinds
+    }
+
+    private fun forVariableAndIterable(iterable: () -> Unit) {
+        variable(isLambdaParameter = false)
+        if (eat(IN)) {
+            iterable()
+        } else {
+            expected("'in'")
+            withMode(Mode.CONDITION) { skipGarbage() }
+            missing()
+        }
     }
 
     companion object {
+        /** ソース全体を、文の並びとして読む */
+        fun parseStatements(source: SourceText): SyntaxTree = Parser(Lexer.lex(source)).run { fragment(::statementList) }
+
         /** ソース全体を、1 つの式として読む */
         fun parseExpression(source: SourceText): SyntaxTree = Parser(Lexer.lex(source)).run { fragment(::expression) }
 
@@ -659,15 +1130,27 @@ internal class Parser private constructor(lexed: LexedSource) : ParserBase(lexed
         private val EXPRESSION_START = PREFIX_OPERATORS + setOf(
             IDENTIFIER, INT_LITERAL, BIGINT_LITERAL, FLOAT_LITERAL, CHAR_LITERAL, TRUE, FALSE, NULL,
             STRING_START, LEFT_PAREN, COLON_COLON, THIS, SUPER, RETURN, BREAK, CONTINUE,
+            IF, WHEN, FUN, LEFT_BRACE, LABEL,
             UNDERSCORE, OBJECT, THROW, TRY, CATCH, FINALLY,
         )
 
-        private val JUMPS = setOf(RETURN_EXPRESSION, BREAK_EXPRESSION, CONTINUE_EXPRESSION)
+        /** かっこで囲まなければ、後置の演算子や呼び出しを付けられない式(2.6.7) */
+        private val WITHOUT_SUFFIX =
+            setOf(IF_EXPRESSION, WHEN_EXPRESSION, RETURN_EXPRESSION, BREAK_EXPRESSION, CONTINUE_EXPRESSION)
+
+        private val LOOPS = setOf(FOR, WHILE, DO)
+
+        private val DECLARATION_OR_LOOP = LOOPS + VAL + VAR
+
+        private val CONDITION_OPERATORS = setOf(IS, NOT_IS, IN, NOT_IN)
+
+        /** 文などの並びを終える字句 */
+        private val END_OF_LIST = setOf(RIGHT_BRACE, TEMPLATE_END, END_OF_FILE)
+
+        /** infix 関数の右辺を書き終えていないとみなす字句 */
+        private val END_OF_STATEMENT = END_OF_LIST + SEMICOLON
 
         private val SUFFIX_START =
             setOf(PLUS_PLUS, MINUS_MINUS, NOT_NULL, QUESTION, DOT, QUESTION_DOT, LEFT_PAREN, LEFT_BRACKET, COLON_COLON)
-
-        /** infix 関数の名前の後に来ない字句のうち、`,` の書き忘れを表すもの */
-        private val NOT_AFTER_INFIX = setOf(COMMA, RIGHT_PAREN, RIGHT_BRACKET, ASSIGN, DOT, QUESTION_DOT)
     }
 }

@@ -452,12 +452,6 @@ class ParserTest {
 
     // ---- まとめて確かめる ----
 
-    /** ブロックを含む式はまだ読めないので除く */
-    private val unsupported = Regex("""[{}]|\b(if|when|fun|else)\b""")
-
-    /** ブロックを含まない `${ 式 }` */
-    private val simpleTemplate = Regex("""\$\{[^{}]*}""")
-
     @Test
     fun `事例集の構文の誤りを、印の付いた行で見つける`() {
         val cases = CaseReader.readAll().associateBy { it.id }
@@ -481,7 +475,7 @@ class ParserTest {
             for ((index, line) in case.garlic.text.lines().withIndex()) {
                 val code = line.substringBefore(" //").trim()
                 if (index + 1 in case.garlic.expected.errors || !code.startsWith("println(") || !code.endsWith(")")) continue
-                if (unsupported in code.replace(simpleTemplate, "") || code.contains("\"\"\"") && code.split("\"\"\"").size % 2 == 0) continue
+                if (code.split("\"\"\"").size % 2 == 0) continue // 生文字列が次の行に続く
                 assertEquals(emptyList(), parseExpression(code).diagnostics, "${case.id}: $code")
                 count++
             }
@@ -502,8 +496,12 @@ class ParserTest {
         repeat(100_000) {
             val text = List(random.nextInt(1, 20)) { pieces.random(random) }.joinToString(if (it % 2 == 0) " " else "")
             // 壊れた木でも、読み取り口は例外を出さない
-            renderExpression(parseExpression(text))
-            renderType(parseType(text))
+            try {
+                renderExpression(parseExpression(text))
+                renderType(parseType(text))
+            } catch (e: Exception) {
+                throw AssertionError(text, e)
+            }
         }
     }
 }
