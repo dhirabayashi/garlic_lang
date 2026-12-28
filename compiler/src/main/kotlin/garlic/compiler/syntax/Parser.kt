@@ -6,9 +6,9 @@ import garlic.compiler.syntax.TokenKind.*
 /**
  * 構文解析(仕様書第 2 章)。誤りがあっても止まらず、ソースを完全に復元できる木を作る。
  *
- * 型は [TypeParser] が読む。今はファイル全体と、関数・クラスの宣言(ローカルのものを含む)、アノテーションはまだ読めない。
+ * ここには、式・文・ファイル全体がある。型は [TypeParser]、宣言は [DeclarationParser] が読む。
  */
-internal class Parser private constructor(lexed: LexedSource) : TypeParser(lexed) {
+internal class Parser private constructor(lexed: LexedSource) : DeclarationParser(lexed) {
 
     private fun fragment(parse: () -> Unit): SyntaxTree {
         parse()
@@ -22,9 +22,11 @@ internal class Parser private constructor(lexed: LexedSource) : TypeParser(lexed
 
     // ---- 式(2.6.4) ----
 
-    private fun canBeginExpression(): Boolean = canBeginExpression(current.kind) && when (current.kind) {
+    override fun canBeginExpression(): Boolean = canBeginExpression(current.kind) && !isAfterUnclosedBracket() && when (current.kind) {
         LABEL -> atLambda()
-        FUN -> !(isAtLineStart() && isFunctionDeclaration()) // ( の閉じ忘れの後の、次の宣言
+        FUN -> !(isAtLineStart() && lookahead.isNamedFunction()) // ( の閉じ忘れの後の、次の宣言
+        AT -> !isAtLineStart()
+        IDENTIFIER -> !(isAtLineStart() && atModifiersOfDeclaration())
         else -> true
     }
 
@@ -33,7 +35,12 @@ internal class Parser private constructor(lexed: LexedSource) : TypeParser(lexed
         kind in EXPRESSION_START && !(isInCondition && (kind == LEFT_BRACE || kind == LABEL))
 
     /** 式を読む。式の後の代入は文にしか書けないので、ここで誤りにする(2.6.2) */
-    private fun expression() = nested {
+    override fun expression() = nested {
+        if (isAtLineStart() && (at(FUN) || at(AT) || at(IDENTIFIER) || at(OBJECT)) && !canBeginExpression()) {
+            expected("an expression") // val x = の次の行の宣言
+            missing()
+            return@nested
+        }
         val start = mark()
         expressionWithoutAssignment()
         if (current.kind !in ASSIGNMENT_OPERATORS || atFatArrow()) return@nested
@@ -126,6 +133,7 @@ internal class Parser private constructor(lexed: LexedSource) : TypeParser(lexed
 
     /** 今の名前が infix 関数か。違えば、`,` やセミコロンや `{` を書き忘れて次に続いた名前とみなす */
     private fun isInfixFunction(): Boolean {
+        if (isAfterUnclosedBracket() || isAtLineStart() && atModifiersOfDeclaration()) return false // ( の閉じ忘れの後の、次の宣言
         val next = peek(1)
         if (next == LEFT_PAREN && peek(2) == RIGHT_PAREN) return false // f() は呼び出し
         if (next !in END_OF_STATEMENT && !canBeginExpression(next)) return false
@@ -342,7 +350,7 @@ internal class Parser private constructor(lexed: LexedSource) : TypeParser(lexed
         wrap(start, CALL_EXPRESSION)
     }
 
-    private fun valueArguments() {
+    override fun valueArguments() {
         val start = mark()
         bracketed(LEFT_PAREN, RIGHT_PAREN) {
             commaList(RIGHT_PAREN, "an expression", { canBeginExpression() || at(STAR) }, item = ::valueArgument)
@@ -464,6 +472,11 @@ internal class Parser private constructor(lexed: LexedSource) : TypeParser(lexed
                 wrap(start, ERROR)
             }
             TRY, CATCH, FINALLY -> tryStatement()
+            AT -> {
+                annotationsBeforeExpression(isStatement = false)
+                if (canBeginExpression()) nested(parse = ::prefix)
+                wrap(start, ERROR)
+            }
             IF -> ifExpression()
             WHEN -> whenExpression()
             FUN -> anonymousFunction()
@@ -491,12 +504,6 @@ internal class Parser private constructor(lexed: LexedSource) : TypeParser(lexed
         wrap(start, ERROR)
     }
 
-    private fun single(kind: NodeKind) {
-        val start = mark()
-        bump()
-        wrap(start, kind)
-    }
-
     private fun superExpression() {
         val start = mark()
         bump()
@@ -507,7 +514,7 @@ internal class Parser private constructor(lexed: LexedSource) : TypeParser(lexed
         wrap(start, SUPER_EXPRESSION)
     }
 
-    private fun stringLiteral() {
+    override fun stringLiteral() {
         val start = mark()
         bump()
         while (!at(STRING_END)) {
@@ -609,14 +616,14 @@ internal class Parser private constructor(lexed: LexedSource) : TypeParser(lexed
         if (at(LEFT_PAREN) && (peek(1) == VAL || peek(1) == VAR)) {
             reportCurrent("Remove the parentheses: if val x = f(); c { ... }")
             bracketed(LEFT_PAREN, RIGHT_PAREN) {
-                localVariable()
+                localVariable(mark())
                 eat(SEMICOLON)
                 expression()
             }
             return
         }
         if (at(VAL) || at(VAR)) {
-            inCondition(-1, ::localVariable)
+            inCondition(-1) { localVariable(mark()) }
             if (!eat(SEMICOLON)) {
                 expected("';' and a condition")
                 missing(MISSING_TOKEN)
@@ -893,42 +900,14 @@ internal class Parser private constructor(lexed: LexedSource) : TypeParser(lexed
         wrap(start, ANONYMOUS_FUNCTION)
     }
 
-    /** `fun (A).()` のように、`fun` の後のかっこが引数リストではなくレシーバの型か */
-    private fun hasParenthesizedReceiver(): Boolean {
-        if (!at(LEFT_PAREN)) return false
-        val next = closing()?.let { peek(it + 1) }
-        return next == DOT || next == QUESTION_DOT || next == QUESTION
-    }
-
-    private fun functionParameters() {
-        val start = mark()
-        bracketed(LEFT_PAREN, RIGHT_PAREN) {
-            commaList(RIGHT_PAREN, "a parameter", { at(IDENTIFIER) }) {
-                val parameter = mark()
-                if (atSoftKeyword("vararg") && peek(1) != COLON) bump() // 2.7.6
-                name("a parameter name")
-                if (eat(COLON)) {
-                    type()
-                } else {
-                    expected("':' and a type")
-                    missing()
-                }
-                if (eat(ASSIGN)) expression()
-                wrap(parameter, FUNCTION_PARAMETER)
-            }
-        }
-        wrap(start, FUNCTION_PARAMETERS)
-    }
-
     // ---- 文(2.6.1 から 2.6.3) ----
 
     private fun canBeginStatement(): Boolean = when (current.kind) {
-        VAL, VAR, FOR, WHILE, DO, LABEL -> true
-        FUN -> false // 文の先頭の fun は関数の宣言(2.6.11 の規則 3)
+        IDENTIFIER, VAL, VAR, FUN, CLASS, INTERFACE, OBJECT, AT, FOR, WHILE, DO, LABEL -> true
         else -> canBeginExpression()
     }
 
-    private fun block() {
+    override fun block() {
         val start = mark()
         braced(::statementList)
         wrap(start, BLOCK)
@@ -937,7 +916,7 @@ internal class Parser private constructor(lexed: LexedSource) : TypeParser(lexed
     private fun statementList() = separatedList("a statement", ::canBeginStatement, ::statement)
 
     /** `}` か終わりまで、[item] をセミコロン区切りで読む(2.1.1) */
-    private fun separatedList(what: String, canBegin: () -> Boolean, item: () -> Unit) {
+    override fun separatedList(what: String, canBegin: () -> Boolean, item: () -> Unit) {
         while (true) {
             while (eat(SEMICOLON)) { /* 空の文 */ }
             if (current.kind in END_OF_LIST) return
@@ -974,7 +953,12 @@ internal class Parser private constructor(lexed: LexedSource) : TypeParser(lexed
         }
         val start = mark()
         when {
-            at(VAL) || at(VAR) -> localVariable()
+            declaration(Scope.BLOCK) -> {}
+            at(AT) -> { // 文の先頭のアノテーションは宣言に付く(2.6.1 の規則 1)
+                annotationsBeforeExpression(isStatement = true)
+                if (canBeginStatement()) statement()
+                wrap(start, ERROR)
+            }
             current.kind in LOOPS || at(LABEL) && peek(1) in LOOPS -> loop()
             else -> {
                 expressionWithoutAssignment()
@@ -989,14 +973,14 @@ internal class Parser private constructor(lexed: LexedSource) : TypeParser(lexed
         }
     }
 
-    private fun localVariable() {
-        val start = mark()
+    override fun localVariable(start: Int) {
         bump()
         if (at(LEFT_PAREN)) {
             destructuring()
         } else {
             name("a variable name")
             if (eat(COLON)) type()
+            delegation()
         }
         if (eat(ASSIGN)) expression()
         wrap(start, VARIABLE_DECLARATION)
@@ -1086,9 +1070,72 @@ internal class Parser private constructor(lexed: LexedSource) : TypeParser(lexed
         }
     }
 
+    // ---- ファイル全体(2.2) ----
+
+    private fun sourceFile(): SyntaxTree {
+        fileAnnotations()
+        while (!at(END_OF_FILE)) {
+            separatedList("a declaration", { at(PACKAGE) || at(IMPORT) || canBeginItem() }, ::topLevelItem)
+            if (at(END_OF_FILE)) break
+            reportCurrent("Unexpected ${describeCurrent()}")
+            single(SKIPPED)
+        }
+        return finish(SOURCE_FILE)
+    }
+
+    /** ここまでに読んだもの。`package`・`import`・宣言の順に並ぶ */
+    private enum class Section { START, IMPORTS, DECLARATIONS }
+
+    private var section = Section.START
+
+    private fun topLevelItem() {
+        val start = mark()
+        when {
+            at(PACKAGE) -> {
+                if (section != Section.START) reportCurrent("The package header must come first, and there can be only one")
+                bump()
+                qualifiedName("a package name")
+                wrap(start, PACKAGE_HEADER)
+                if (section == Section.START) section = Section.IMPORTS
+            }
+            at(IMPORT) -> {
+                if (section == Section.DECLARATIONS) reportCurrent("Imports must come before the declarations")
+                importDirective()
+                if (section == Section.START) section = Section.IMPORTS
+            }
+            else -> {
+                if (declaration(Scope.TOP_LEVEL)) {
+                    section = Section.DECLARATIONS
+                    return
+                }
+                if (lookahead.modifiers().end > 0 && !isCallOrAssignment()) {
+                    modifiersWithoutDeclaration("Expected 'fun', 'val', 'var', 'class', or 'interface' after '${describeModifiers()}'")
+                } else {
+                    misplaced("Expected a declaration; statements can be written only in functions, and a program starts with 'fun main() { ... }'")
+                }
+            }
+        }
+    }
+
+    private fun importDirective() {
+        val start = mark()
+        bump()
+        qualifiedName("the name of a package or a class")
+        if (at(DOT) && peek(1) == STAR) {
+            bump()
+            bump()
+            if (at(AS)) reportCurrent("An import with '*' cannot have another name")
+        }
+        if (eat(AS)) name("a name")
+        wrap(start, IMPORT_DIRECTIVE)
+    }
+
     companion object {
+        /** ファイル全体を読む */
+        fun parseFile(source: SourceText): SyntaxTree = Parser(UnclosedBrackets.lex(source)).sourceFile()
+
         /** ソース全体を、文の並びとして読む */
-        fun parseStatements(source: SourceText): SyntaxTree = Parser(Lexer.lex(source)).run { fragment(::statementList) }
+        fun parseStatements(source: SourceText): SyntaxTree = Parser(UnclosedBrackets.lex(source)).run { fragment(::statementList) }
 
         /** ソース全体を、1 つの式として読む */
         fun parseExpression(source: SourceText): SyntaxTree = Parser(Lexer.lex(source)).run { fragment(::expression) }
@@ -1131,7 +1178,7 @@ internal class Parser private constructor(lexed: LexedSource) : TypeParser(lexed
             IDENTIFIER, INT_LITERAL, BIGINT_LITERAL, FLOAT_LITERAL, CHAR_LITERAL, TRUE, FALSE, NULL,
             STRING_START, LEFT_PAREN, COLON_COLON, THIS, SUPER, RETURN, BREAK, CONTINUE,
             IF, WHEN, FUN, LEFT_BRACE, LABEL,
-            UNDERSCORE, OBJECT, THROW, TRY, CATCH, FINALLY,
+            UNDERSCORE, OBJECT, THROW, TRY, CATCH, FINALLY, AT,
         )
 
         /** かっこで囲まなければ、後置の演算子や呼び出しを付けられない式(2.6.7) */

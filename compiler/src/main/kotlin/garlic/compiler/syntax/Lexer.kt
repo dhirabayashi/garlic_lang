@@ -9,9 +9,10 @@ import java.math.BigInteger
  * かっこの対応の誤りは報告しない。それは構文解析の仕事である。
  *
  * `(`・`[`・`${` を閉じ忘れると、それを囲む `{ }` が閉じるまで(最上位ならファイルの終わりまで)、
- * セミコロンが挿入されない。構文解析は、セミコロンがなくても [NEWLINE] を手がかりに回復する必要がある。
+ * セミコロンが挿入されない。[UnclosedBrackets] が、後ろの宣言を手がかりに一部を直す。
+ * 構文解析は、セミコロンがなくても [NEWLINE] を手がかりに回復する必要がある。
  */
-class Lexer private constructor(private val source: SourceText) {
+class Lexer private constructor(private val source: SourceText, private val bracketEnds: Map<Int, Int>) {
     private val text = source.text
     private val tokens = mutableListOf<Token>()
     private val diagnostics = mutableListOf<Diagnostic>()
@@ -46,7 +47,7 @@ class Lexer private constructor(private val source: SourceText) {
         closeStringsAtEndOfFile()
         if (canInsertSemicolon()) insertSemicolon()
         tokens += Token(END_OF_FILE, pos, pos)
-        return LexedSource(source, tokens, diagnostics)
+        return LexedSource(source, tokens, diagnostics, bracketEnds.keys)
     }
 
     // ---- 字句の追加とセミコロンの挿入 ----
@@ -89,6 +90,11 @@ class Lexer private constructor(private val source: SourceText) {
 
     private fun lexCode() {
         val start = pos
+        if (bracketEnds.isNotEmpty()) {
+            repeat(bracketEnds[pos] ?: 0) {
+                if (open.lastOrNull() == Open.PAREN || open.lastOrNull() == Open.BRACKET) open.removeLast()
+            }
+        }
         val c = text[pos]
         val newline = newlineLength(text, pos)
         when {
@@ -623,7 +629,10 @@ class Lexer private constructor(private val source: SourceText) {
             't' to "\t", 'b' to "\b", 'n' to "\n", 'r' to "\r", '\'' to "'", '"' to "\"", '\\' to "\\", '$' to "$",
         ).mapKeys { it.key.code }
 
-        fun lex(source: SourceText): LexedSource = Lexer(source).lex()
+        /** @param bracketEnds 閉じ忘れた `(` と `[` が終わったとみなす字句の開始位置と、そこで終わるかっこの数。[UnclosedBrackets] が決める */
+        internal fun lex(source: SourceText, bracketEnds: Map<Int, Int>): LexedSource = Lexer(source, bracketEnds).lex()
+
+        fun lex(source: SourceText): LexedSource = lex(source, emptyMap())
 
         private fun isBlank(c: Char) = c == ' ' || c == '\t' || c == '\u000C'
 

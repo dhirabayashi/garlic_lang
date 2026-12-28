@@ -7,7 +7,7 @@ import garlic.compiler.syntax.NodeKind.SKIPPED
 import garlic.compiler.syntax.TokenKind.*
 
 /**
- * 構文解析の土台。字句を順に読み、木を組み立て、エラーから回復する。文法は [TypeParser] と [Parser] にある。
+ * 構文解析の土台。字句を順に読み、木を組み立て、エラーから回復する。文法は [TypeParser]・[DeclarationParser]・[Parser] にある。
  *
  * 読んだ字句と作った節は [elements] に並べる。[wrap] が、[mark] の位置より後ろを 1 つの節にまとめる。
  */
@@ -46,28 +46,15 @@ internal abstract class ParserBase(private val lexed: LexedSource) {
     protected fun closing(from: Int = 0): Int? =
         closings.getOrNull(position + from)?.takeIf { it >= 0 }?.let { it - position }
 
-    /** 開きかっこと文字列の始まりの、対応する終わり。位置は [significant] のもので、なければ -1。先読みを繰り返しても遅くならないように表にする */
-    private val closings: IntArray by lazy {
-        val result = IntArray(significant.size) { -1 }
-        val open = ArrayDeque<Int>()
-        for (i in significant.indices) {
-            val kind = raw[significant[i]].kind
-            if (kind in OPENING) open.addLast(i)
-            val opening = OPENING_OF[kind] ?: continue
-            // ) と ] は、閉じていない { や文字列を越えて対応しない
-            val index = open.indexOfLast { j ->
-                val candidate = raw[significant[j]].kind
-                candidate == opening || (kind == RIGHT_PAREN || kind == RIGHT_BRACKET) && candidate in FIRM
-            }
-            if (index < 0 || raw[significant[open[index]]].kind != opening) continue
-            result[open[index]] = i
-            while (open.size > index) open.removeLast()
-        }
-        result
-    }
+    /** [matchBrackets] の結果。位置は [significant] のもの。先読みを繰り返しても遅くならないように表にする */
+    private val closings: IntArray by lazy { matchBrackets(significant.map { raw[it] }) }
+
+    protected val lookahead = DeclarationLookahead(::peekToken, lexed::textOf, ::closing, { it.start in lexed.bracketEnds })
 
     /** 最後に読んだ、長さのある字句の種類 */
     protected val previousKind: TokenKind? get() = previous?.kind
+
+    protected val previousEnd: Int get() = previous?.end ?: 0
 
     protected fun textOf(token: Token): String = lexed.textOf(token)
 
@@ -75,10 +62,7 @@ internal abstract class ParserBase(private val lexed: LexedSource) {
     protected fun atSoftKeyword(word: String): Boolean = at(IDENTIFIER) && textOf(current) == word
 
     /** 今の字句と直前の字句の間に行末があるか */
-    protected fun isAtLineStart(): Boolean = skippedBeforeCurrent().any { token ->
-        token.kind == NEWLINE ||
-            token.kind == BLOCK_COMMENT && (token.start until token.end).any { newlineLength(lexed.source.text, it) > 0 }
-    }
+    protected fun isAtLineStart(): Boolean = skippedBeforeCurrent().any { hasNewline(it, lexed.source.text) }
 
     /** 今の字句と直前の字句の間にある、誤った文字。その場所のエラーは報告済み */
     protected fun invalidBeforeCurrent(): String? =
@@ -146,6 +130,13 @@ internal abstract class ParserBase(private val lexed: LexedSource) {
     }
 
     protected val lastNode: SyntaxNode? get() = elements.lastOrNull() as? SyntaxNode
+
+    /** 今の字句 1 つだけの節を作る */
+    protected fun single(kind: NodeKind) {
+        val start = mark()
+        bump()
+        wrap(start, kind)
+    }
 
     protected fun missing(kind: NodeKind = MISSING) {
         val at = previous?.end ?: 0
@@ -303,7 +294,7 @@ internal abstract class ParserBase(private val lexed: LexedSource) {
         if (isParen) openParens++ else openBrackets++
         withMode(Mode.NORMAL, parse)
         if (!at(close)) {
-            expected("'${close.text}'")
+            if (lastNode?.kind != SKIPPED) expected("'${close.text}'") // 読み飛ばした直後なら、報告済み
             skipGarbage(stopAtComma = false)
         }
         if (isParen) openParens-- else openBrackets--
@@ -384,8 +375,8 @@ internal abstract class ParserBase(private val lexed: LexedSource) {
                 RIGHT_BRACE, STRING_END, TEMPLATE_END -> {
                     do { // 閉じ忘れたかっこを捨てながら、対応する始まりまで戻る
                         val closed = open.removeLast()
-                        if (closed in FIRM) firm--
-                    } while (if (opener != null) closed != opener else closed !in FIRM)
+                        if (closed in FIRM_OPENING) firm--
+                    } while (if (opener != null) closed != opener else closed !in FIRM_OPENING)
                 }
                 else -> {}
             }
@@ -397,7 +388,7 @@ internal abstract class ParserBase(private val lexed: LexedSource) {
     }
 
     private fun closeGroup(open: ArrayDeque<TokenKind>, bracket: TokenKind) {
-        val index = open.indexOfLast { it == bracket || it in FIRM }
+        val index = open.indexOfLast { it == bracket || it in FIRM_OPENING }
         if (index >= 0 && open[index] == bracket) while (open.size > index) open.removeLast()
     }
 
@@ -409,25 +400,23 @@ internal abstract class ParserBase(private val lexed: LexedSource) {
         LEFT_BRACE -> isOutermost && isInCondition
         // かっこを閉じ忘れるとセミコロンが挿入されないので、行頭の宣言やループを手がかりにする
         VAL, VAR, CLASS, INTERFACE, FOR, WHILE, DO -> isAtLineStart()
-        FUN -> isFunctionDeclaration() && isAtLineStart()
+        FUN -> lookahead.isNamedFunction() && isAtLineStart()
+        AT, IDENTIFIER, OBJECT -> isAfterUnclosedBracket() || isAtLineStart() && atModifiersOfDeclaration()
         else -> false
     }
 
-    /** 今の `fun` が、無名関数ではなく名前のある関数の始まりか。最初の引数リストの直前が名前なら、そうみなす */
-    protected fun isFunctionDeclaration(): Boolean {
-        if (peek(1) == LESS) return true // 無名関数は型引数を持てない
-        for (n in 1..MAX_HEADER) {
-            when (peek(n)) {
-                LEFT_PAREN -> when (peek(n - 1)) {
-                    IDENTIFIER -> return true
-                    FUN, DOT, QUESTION_DOT -> return false
-                    else -> {} // 型引数の中のかっこ
-                }
-                SEMICOLON, LEFT_BRACE, RIGHT_BRACE, END_OF_FILE -> return false
-                else -> {}
-            }
+    /** 今の字句の前で、閉じ忘れたかっこが終わったとみなしたか。今の字句は宣言の始まり */
+    protected fun isAfterUnclosedBracket(): Boolean = lexed.bracketEnds.isNotEmpty() && current.start in lexed.bracketEnds
+
+    /** 今の字句が、宣言の前の修飾子かアノテーションか */
+    protected fun atModifiersOfDeclaration(): Boolean {
+        val modifiers = lookahead.modifiers()
+        if (modifiers.end == 0 || modifiers.isSplit) return false
+        return when (peek(modifiers.end)) {
+            FUN -> lookahead.isNamedFunction(modifiers.end)
+            VAL, VAR, CLASS, INTERFACE -> true
+            else -> false
         }
-        return false
     }
 
     /** 残りの字句をファイルの終わりまで読み、1 つの [SKIPPED] にまとめる */
@@ -443,17 +432,5 @@ internal abstract class ParserBase(private val lexed: LexedSource) {
          * `(` は、式でも型でも 1 つで 2 使うので、`(` だけなら約 150 重まで読める
          */
         const val MAX_DEPTH = 300
-
-        /** [isFunctionDeclaration] が先読みする字句の数 */
-        const val MAX_HEADER = 100
-
-        val OPENING_OF = mapOf(
-            RIGHT_PAREN to LEFT_PAREN, RIGHT_BRACKET to LEFT_BRACKET, RIGHT_BRACE to LEFT_BRACE,
-            STRING_END to STRING_START, TEMPLATE_END to TEMPLATE_START,
-        )
-
-        val OPENING = OPENING_OF.values.toSet()
-
-        val FIRM = setOf(LEFT_BRACE, STRING_START, TEMPLATE_START)
     }
 }

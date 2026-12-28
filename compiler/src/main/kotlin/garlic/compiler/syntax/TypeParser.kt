@@ -98,6 +98,56 @@ internal abstract class TypeParser(lexed: LexedSource) : ParserBase(lexed) {
         return true
     }
 
+    /** 宣言の名前と、その前の `レシーバの型 .` があれば読む。レシーバは、名前の直前の `.` で終わる(2.4.1 の規則 1) */
+    protected fun receiverAndName(what: String) {
+        if (at(LEFT_PAREN) && hasParenthesizedReceiver() || at(IDENTIFIER) && !isDeclaredName(0)) {
+            val start = mark()
+            if (at(LEFT_PAREN)) parenthesesInType() else userType(isReceiver = true)
+            if (lastNode!!.kind == FUNCTION_TYPE_PARAMETERS) {
+                report(lastNode!!.start, lastNode!!.end, "The parentheses before '.' must contain a single receiver type")
+                wrap(start, ERROR)
+            }
+            nullableSuffix(start)
+            if (at(DOT) || at(QUESTION_DOT)) {
+                receiverDot(start)
+            } else {
+                expected("'.' and $what")
+                missing(MISSING_TOKEN)
+            }
+        }
+        name(what)
+    }
+
+    /** [n] 個先が、宣言される名前か。違えば、レシーバの型の一部 */
+    private fun isDeclaredName(n: Int): Boolean {
+        if (peek(n) != IDENTIFIER) return false
+        val after = if (peek(n + 1) == LESS) (closingAngle(n + 1) ?: return false) + 1 else n + 1
+        return peek(after) != DOT && peek(after) != QUESTION && peek(after) != QUESTION_DOT
+    }
+
+    /** [n] 個先の `<` に対応する `>` の位置 */
+    private fun closingAngle(n: Int): Int? {
+        var depth = 0
+        var i = n
+        while (true) {
+            when (peek(i)) {
+                LESS -> depth++
+                GREATER, GREATER_EQUAL -> if (--depth == 0) return i
+                LEFT_PAREN -> i = closing(i) ?: return null
+                SEMICOLON, LEFT_BRACE, RIGHT_BRACE, RIGHT_PAREN, END_OF_FILE -> return null
+                else -> {}
+            }
+            i++
+        }
+    }
+
+    /** `fun (A).()` のように、かっこが引数リストではなくレシーバの型か */
+    protected fun hasParenthesizedReceiver(): Boolean {
+        if (!at(LEFT_PAREN)) return false
+        val next = closing()?.let { peek(it + 1) }
+        return next == DOT || next == QUESTION_DOT || next == QUESTION
+    }
+
     private fun receiverDot(start: Int) {
         if (at(QUESTION_DOT)) {
             if (lastNode!!.kind == NULLABLE_TYPE) reportSecondQuestion()
@@ -123,10 +173,11 @@ internal abstract class TypeParser(lexed: LexedSource) : ParserBase(lexed) {
 
     private fun reportSecondQuestion() = reportCurrent("A type can have only one '?'")
 
-    private fun userType() {
+    /** @param isReceiver 宣言される名前の前の `.` で止まるか */
+    protected fun userType(isReceiver: Boolean = false) {
         val start = mark()
         simpleUserType()
-        while (at(DOT) && peek(1) != LEFT_PAREN) {
+        while (at(DOT) && peek(1) != LEFT_PAREN && !(isReceiver && isDeclaredName(1))) {
             bump()
             if (at(IDENTIFIER)) simpleUserType() else nameAfterDot()
         }
@@ -281,7 +332,7 @@ internal abstract class TypeParser(lexed: LexedSource) : ParserBase(lexed) {
             expected("',' or '${close.text}'")
             if (canBegin()) continue // , の書き忘れとみなす
             if (!canSkip || !skipGarbage()) break
-            if (eat(COMMA)) hasComma = true
+            if (eat(COMMA)) hasComma = true else break
         }
         return hasComma
     }

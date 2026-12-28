@@ -41,6 +41,7 @@ class SyntaxTree(val source: SourceText, val root: SyntaxNode, val diagnostics: 
 enum class NodeKind {
     /** 型か式を 1 つだけ、または文の並びを読んだときの根 */
     FRAGMENT,
+    SOURCE_FILE,
 
     /** 式・型・名前など、あるはずのものがない。長さ 0 */
     MISSING,
@@ -130,4 +131,46 @@ enum class NodeKind {
     FOR_LOOP,
     WHILE_LOOP,
     DO_WHILE_LOOP,
+
+    // ファイルと宣言(2.2 から 2.4)
+    FILE_ANNOTATION,
+    PACKAGE_HEADER,
+    IMPORT_DIRECTIVE,
+
+    /** `java.util`。import の `.*` は含まない */
+    QUALIFIED_NAME,
+
+    /** 修飾子と [ANNOTATION] の並び。`vararg`・`in`・`out`・`reified` を含む。1 つもなければ、節もない */
+    MODIFIERS,
+    ANNOTATION,
+    FUNCTION_DECLARATION,
+    TYPE_PARAMETERS,
+    TYPE_PARAMETER,
+
+    /** `where` とその後の並び */
+    TYPE_CONSTRAINTS,
+    TYPE_CONSTRAINT,
+
+    /** 最上位かクラスのプロパティ。[GETTER] と [SETTER] を含む */
+    PROPERTY_DECLARATION,
+    GETTER,
+    SETTER,
+
+    /** クラスかインターフェース */
+    CLASS_DECLARATION,
+    PRIMARY_CONSTRUCTOR,
+    CLASS_PARAMETERS,
+    CLASS_PARAMETER,
+
+    /** `:` と [SUPERTYPE] の並び */
+    SUPERTYPES,
+    SUPERTYPE,
+    CLASS_BODY,
+    ENUM_ENTRY,
+    SECONDARY_CONSTRUCTOR,
+
+    /** `this(...)` か `super(...)` */
+    CONSTRUCTOR_DELEGATION,
+    INITIALIZER,
+    TEST_DECLARATION,
 }

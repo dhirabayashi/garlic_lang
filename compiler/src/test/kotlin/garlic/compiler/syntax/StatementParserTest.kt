@@ -392,22 +392,19 @@ class StatementParserTest {
     private fun linesOf(tree: SyntaxTree, error: Diagnostic) =
         tree.source.lineAt(error.start)..tree.source.lineAt(maxOf(error.start, error.end - 1))
 
-    /** ローカルの宣言とアノテーションはまだ読めない */
-    private val unsupported = Regex("""(?m)^\s*(@|((data|enum|sealed|open|inline|private|abstract|infix|operator) )*(fun|class|interface)\b)""")
-
     @Test
     fun `事例集の正しい関数の本体を、エラーなしで読む`() {
-        val (skipped, bodies) = bodies().filter { it.errors.isEmpty() }.partition { unsupported in it.text }
+        val bodies = bodies().filter { it.errors.isEmpty() }
         for (body in bodies) {
             val tree = parse(body.text)
             assertEquals(emptyList(), tree.diagnostics.map { "${linesOf(tree, it)}: ${it.message}" }, "${body.id}\n${body.text}")
         }
-        assertTrue(bodies.size > 500 && skipped.size < bodies.size / 10, "${bodies.size} ${skipped.size}")
+        assertTrue(bodies.size > 500, "${bodies.size}")
     }
 
     @Test
     fun `事例集の誤りのある本体では、印のない行にエラーを出さない`() {
-        for (body in bodies().filter { it.errors.isNotEmpty() && unsupported !in it.text }) {
+        for (body in bodies().filter { it.errors.isNotEmpty() }) {
             val tree = parse(body.text)
             for (error in tree.diagnostics) {
                 val lines = linesOf(tree, error)
@@ -425,7 +422,7 @@ class StatementParserTest {
             "no-block-statement", "prefix-minus-and-a-member-call", "postfix-on-next-line", "comparisons-parsed-as-type-arguments",
         ).map { "02-syntax/$it" }
         val others = setOf("else-on-next-line", "operator-at-line-end", "whitespace-before-a-label-reference").map { "01-lexical-structure/$it" }
-        val bodies = bodies().filter { (it.id.startsWith("02-syntax/") || it.id in others) && it.errors.isNotEmpty() && unsupported !in it.text }
+        val bodies = bodies().filter { (it.id.startsWith("02-syntax/") || it.id in others) && it.errors.isNotEmpty() }
         assertEquals(emptySet(), (semantic + others).toSet() - bodies.map { it.id }.toSet())
         for (body in bodies) {
             val tree = parse(body.text)

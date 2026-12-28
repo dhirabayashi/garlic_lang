@@ -13,12 +13,11 @@ sealed interface StatementSyntax {
     companion object {
         /** [node] を文として読む。[MISSING] なら null */
         fun of(node: SyntaxNode): StatementSyntax? = when (node.kind) {
-            VARIABLE_DECLARATION -> VariableDeclaration(node)
             ASSIGNMENT -> Assignment(node)
             FOR_LOOP -> ForLoop(node)
             WHILE_LOOP -> WhileLoop(node)
             DO_WHILE_LOOP -> DoWhileLoop(node)
-            else -> ExpressionSyntax.of(node)
+            else -> DeclarationSyntax.of(node) ?: ExpressionSyntax.of(node)
         }
     }
 }
@@ -64,7 +63,7 @@ private fun SyntaxNode.firstExpression() = ExpressionSyntax.of(nodes.first())
 private fun SyntaxNode.lastExpression() = ExpressionSyntax.of(nodes.last())
 
 /** コンマ区切りの並びの要素。欠けた要素の [MISSING] を含み、読み飛ばした字句は含まない */
-private fun SyntaxNode.items() = nodes.filter { it.kind != SKIPPED && it.kind != MISSING_TOKEN }
+internal fun SyntaxNode.items() = nodes.filter { it.kind != SKIPPED && it.kind != MISSING_TOKEN }
 private fun SyntaxNode.name() = tokens.lastOrNull()?.takeIf { it.kind == IDENTIFIER }
 
 /** 構文に合わない式。エラーは報告済み */
@@ -111,11 +110,14 @@ class PostfixExpression(override val node: SyntaxNode) : ExpressionSyntax {
 class CallExpression(override val node: SyntaxNode) : ExpressionSyntax {
     val callee get() = node.firstExpression()
     val typeArguments: List<TypeProjection?> get() = node.typeArguments()
-    val arguments: List<ValueArgument?>
-        get() = node.node(VALUE_ARGUMENTS)?.items().orEmpty().map { if (it.kind == MISSING) null else ValueArgument(it) }
+    val arguments: List<ValueArgument?> get() = node.valueArguments().orEmpty()
     val trailingLambda: LambdaExpression?
         get() = node.nodes.drop(1).firstOrNull { it.kind == LAMBDA_EXPRESSION }?.let(::LambdaExpression)
 }
+
+/** かっこがなければ null */
+internal fun SyntaxNode.valueArguments(): List<ValueArgument?>? =
+    node(VALUE_ARGUMENTS)?.items()?.map { if (it.kind == MISSING) null else ValueArgument(it) }
 
 class ValueArgument(val node: SyntaxNode) {
     val name: Token? get() = if (node.token(ASSIGN) != null) node.tokens.first() else null
@@ -266,10 +268,12 @@ class AnonymousFunction(override val node: SyntaxNode) : ExpressionSyntax {
 }
 
 class FunctionParameter(val node: SyntaxNode) {
-    /** `:` の前の最後の名前。`vararg` は修飾子 */
-    private val names get() = node.children.takeWhile { it !is SyntaxNode }.filterIsInstance<Token>().filter { it.kind == IDENTIFIER }
-    val name: Token? get() = names.lastOrNull()
-    val isVararg: Boolean get() = names.size > 1
+    /** `vararg` とアノテーション */
+    val modifiers: Modifiers get() = Modifiers(node.node(MODIFIERS))
+
+    /** `set(_)` では null */
+    val name: Token? get() = node.token(IDENTIFIER)
+    val isVararg: Boolean get() = modifiers.keywords.isNotEmpty()
     val type: TypeSyntax? get() = node.typeAfterColon()
     val default: ExpressionSyntax? get() = if (node.token(ASSIGN) != null) node.lastExpression() else null
 }
@@ -287,10 +291,10 @@ class Block(val node: SyntaxNode) {
 private fun SyntaxNode.statements(): List<StatementSyntax> =
     items().filter { it.kind != LAMBDA_PARAMETERS }.mapNotNull(StatementSyntax::of)
 
-private fun SyntaxNode.isType() = kind in setOf(USER_TYPE, NULLABLE_TYPE, PARENTHESIZED_TYPE, FUNCTION_TYPE)
+internal fun SyntaxNode.isType() = kind in setOf(USER_TYPE, NULLABLE_TYPE, PARENTHESIZED_TYPE, FUNCTION_TYPE)
 
 /** 直接の子の `:` の後の型 */
-private fun SyntaxNode.typeAfterColon(): TypeSyntax? {
+internal fun SyntaxNode.typeAfterColon(): TypeSyntax? {
     val colon = children.indexOfFirst { it is Token && it.kind == COLON }
     if (colon < 0) return null
     return children.drop(colon).firstNotNullOfOrNull { it as? SyntaxNode }?.let(TypeSyntax::of)
@@ -309,7 +313,7 @@ private fun SyntaxNode.destructuring(): List<Variable?>? =
     node(DESTRUCTURING)?.items()?.map { if (it.kind == MISSING) null else Variable(it) }
 
 /** `val` か `var` のローカル変数 */
-class VariableDeclaration(override val node: SyntaxNode) : StatementSyntax {
+class VariableDeclaration(override val node: SyntaxNode) : DeclarationSyntax {
     val isVar: Boolean get() = node.token(VAR) != null
 
     /** 分割代入なら null */

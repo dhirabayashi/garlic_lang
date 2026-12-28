@@ -175,7 +175,13 @@ data class Token(
     val value: Any? = null,
 ) : SyntaxElement
 
-/** 字句解析の結果。[tokens] の範囲を順につなぐと、ソース全体になる。 */
-class LexedSource(val source: SourceText, val tokens: List<Token>, val diagnostics: List<Diagnostic>) {
+/**
+ * 字句解析の結果。[tokens] の範囲を順につなぐと、ソース全体になる。
+ *
+ * @property bracketEnds 閉じ忘れた `(` と `[` が、その前で終わったとみなした宣言の開始位置。[UnclosedBrackets] が決める
+ */
+class LexedSource(
+    val source: SourceText, val tokens: List<Token>, val diagnostics: List<Diagnostic>, val bracketEnds: Set<Int> = emptySet(),
+) {
     fun textOf(token: Token): String = source.text.substring(token.start, token.end)
 }
