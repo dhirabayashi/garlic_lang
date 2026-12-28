@@ -1,8 +1,12 @@
 package garlic.compiler.syntax
 
 import garlic.compiler.syntax.TokenKind.END_OF_FILE
+import java.lang.management.ManagementFactory
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+
+/** 今のスレッドが使った CPU 時間(ナノ秒)。経過時間と違い、ほかの処理でマシンが混んでいても大きく変わらない */
+internal fun cpuTime(): Long = ManagementFactory.getThreadMXBean().currentThreadCpuTime
 
 /** 木がソースを完全に復元できることと、節の範囲が子の範囲と合うことを確かめる */
 internal fun checkLossless(tree: SyntaxTree) {

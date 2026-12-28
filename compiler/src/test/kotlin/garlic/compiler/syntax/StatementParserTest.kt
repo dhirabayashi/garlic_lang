@@ -360,11 +360,11 @@ class StatementParserTest {
     @Test
     fun `長い入力を、長さに比例する時間で読む`() {
         val n = 20_000 // ふだんは合わせて 1 秒未満。2 乗の時間がかかると、合わせて 15 秒ほどになる
-        val start = System.nanoTime()
+        val start = cpuTime()
         for (line in listOf("for (a in b { c }\n", "while a { b( }\n", "if a { ( }\n", "for (\n")) parse(line.repeat(n))
         val nested = "if a " + "f (if b g (c) { d } else { e }) ".repeat(n) + "{ e }"
         assertEquals(emptyList(), parse(nested).diagnostics)
-        val seconds = (System.nanoTime() - start) / 1e9
+        val seconds = (cpuTime() - start) / 1e9
         assertTrue(seconds < 6, "$seconds 秒")
     }
 

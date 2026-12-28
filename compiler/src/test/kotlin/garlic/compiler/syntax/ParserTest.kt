@@ -443,10 +443,10 @@ class ParserTest {
     @Test
     fun `長い式を、長さに比例する時間で読む`() {
         val n = 40_000 // ふだんは 1 秒未満。2 乗の時間がかかると、合わせて 7 秒ほどになる
-        val start = System.nanoTime()
+        val start = cpuTime()
         assertEquals(emptyList(), parseExpression("a? + ".repeat(n) + "a").diagnostics)
         assertEquals(emptyList(), parseExpression("\n".repeat(n) + "a" + " + a".repeat(n)).diagnostics)
-        val seconds = (System.nanoTime() - start) / 1e9
+        val seconds = (cpuTime() - start) / 1e9
         assertTrue(seconds < 4, "$seconds 秒")
     }
 

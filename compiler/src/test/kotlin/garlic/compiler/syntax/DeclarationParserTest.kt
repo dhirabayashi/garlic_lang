@@ -381,12 +381,12 @@ class DeclarationParserTest {
     @Test
     fun `長い入力を、長さに比例する時間で読む`() {
         val n = 10_000 // ふだんは合わせて 1 秒未満
-        val start = System.nanoTime()
+        val start = cpuTime()
         for (line in listOf(
             "val x = f(\nfun g() { }\n", "f(\n", "data\n", "@A\n", "private ", "@A(", "class A(\nval x: Int\n", "val x = 1\n", "fun f<", "enum class A { B\n",
             "x\n", "fun a.", "f(\n@A\n", "fun f() {\n@A\n", "open data x\n",
         )) parse(line.repeat(n))
-        val seconds = (System.nanoTime() - start) / 1e9
+        val seconds = (cpuTime() - start) / 1e9
         assertTrue(seconds < 6, "$seconds 秒")
     }
 }
