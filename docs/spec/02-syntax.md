@@ -382,6 +382,8 @@ Rules:
 2. Because infix functions bind more tightly than comparison and equality, `x and 1 == 0` is `(x and 1) == 0`, and `a shl 1 + b` is `a shl (1 + b)`, as in Kotlin. A conforming implementation MAY warn about the second form.
 3. Prefix `-` binds less tightly than postfix operators: `-x.abs()` is `-(x.abs())`, and `-2.pow(3)` is `-(2.pow(3))`.
 4. There is no conditional operator `c ? a : b`. Use an `if` expression.
+5. `!!` is always the postfix operator, never two prefix `!` operators: `!!x` is a compile-time error. Write `! !x` or `!(!x)`.
+6. The right operand of `is` and `!is` is a type, so an operator that binds more tightly cannot follow it: `x is A to b` and `x is A ?: b` are compile-time errors. Write `(x is A) to b`.
 
 ```kotlin
 a + b * c          // a + (b * c)
@@ -613,7 +615,7 @@ The restriction also applies to `do`-`while`, whose condition is not followed by
 
 ### 2.7.2 Type arguments in expressions
 
-In an expression, `<` after an identifier or after a member name can begin either type arguments (`emptyList<Int>()`) or a comparison (`a < b`). The parser decides as follows:
+In an expression, `<` after a primary expression that is an identifier, or after a `MemberSuffix` ([2.6.6](#266-postfix-expressions), rule 4), can begin either type arguments (`emptyList<Int>()`) or a comparison (`a < b`). The parser decides as follows:
 
 1. If the tokens starting at `<` can be parsed as `TypeArguments`, and the token after the closing `>` is `(`, `::`, or (outside condition mode at the top nesting level) `{` or a label followed by `{`, then `<` begins type arguments.
 2. Otherwise, `<` is the comparison operator.

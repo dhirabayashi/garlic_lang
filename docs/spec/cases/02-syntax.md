@@ -411,6 +411,52 @@ fun main() {
 }
 ```
 
+### double-negation
+
+Section: [2.6.4](../02-syntax.md#264-expressions-and-precedence), rule 5.
+
+```kotlin
+fun main() {
+    val a = true
+    println(! !a)                      // prints: true
+    println(!(!a))                     // prints: true
+}
+```
+
+### double-negation-without-a-space
+
+Section: [2.6.4](../02-syntax.md#264-expressions-and-precedence), rule 5.
+
+```kotlin
+fun main() {
+    val a = true
+    println(!!a)                       // error: "!!" is a postfix operator
+}
+```
+
+### type-check-as-an-operand
+
+Section: [2.6.4](../02-syntax.md#264-expressions-and-precedence), rule 6.
+
+```kotlin
+fun main() {
+    val x: Any = 1
+    println(((x is Int) to 2).first)   // prints: true
+    println(x is Int == true)          // prints: true
+}
+```
+
+### type-check-before-a-tighter-operator
+
+Section: [2.6.4](../02-syntax.md#264-expressions-and-precedence), rule 6.
+
+```kotlin
+fun main() {
+    val x: Any = 1
+    println(x is Int to 2)             // error: parentheses are needed around "x is Int"
+}
+```
+
 ### else-clause
 
 Section: [2.6.5](../02-syntax.md#265-the-else-clause).
