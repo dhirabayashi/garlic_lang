@@ -63,7 +63,7 @@ internal class DeclarationLookahead(
         while (kind(n) == DOT) n += if (kind(n + 1) == IDENTIFIER) 2 else 1
         if (kind(n) != LEFT_PAREN) return n
         closing(n)?.let { return it + 1 }
-        // 閉じ忘れた引数は、次の宣言の前で終わる
+        // 閉じ忘れた引数は、次の宣言かループの前で終わる
         return (n + 1..n + MAX_HEADER).firstOrNull { isBracketEnd(tokenAt(it)) } ?: n
     }
 

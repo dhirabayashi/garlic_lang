@@ -71,6 +71,7 @@ class DeclarationParserTest {
         assertError("class C {\n  @A private\n  val x = 1\n}", "private\n  val", "same line")
         assertError("@get:A val x = 1", "get", "not yet supported")
         assertError("@A", "@", "Expected 'fun'")
+        assertEquals("class B", assertError("@A\nfor q in b { c() }\nclass B", "@", "Expected 'fun'"))
         assertError("private foo\nclass A", "private", "Expected 'fun'")
         assertError("val x = @A f()", "@", "Annotations on expressions")
     }
@@ -152,6 +153,7 @@ class DeclarationParserTest {
     @Test
     fun `2_4_4 クラス`() {
         assertSame("data class Point(val x: Int, private var y: Int = 0, @A override vararg val z: Int, data: Int)")
+        assertParsed("class C(@A vararg private val x: Int)", "class C(vararg @A private val x: Int)")
         assertParsed("class C private constructor(x: Int)", "class C private constructor(x: Int)")
         assertParsed("class C @A constructor()", "class C @A constructor()")
         assertParsed("class C() : A<Int>(1), b.B {}", "class C constructor() : A<Int>(1), b.B { }")
@@ -188,7 +190,7 @@ class DeclarationParserTest {
         assertError("class { }", "{", "a class name")
         assertError("class A { constructor() : f() { } }", "f", "'this(...)'")
         assertError("class A { private init { } }", "private", "not permitted")
-        assertError("class A(vararg private val x: Int)", "private", "before 'vararg'")
+        assertError("fun f(vararg vararg x: Int)", "vararg", "only once")
         assertError("class A {", "{", "'}'")
         assertError("class A(vararg vararg x: Int)", "vararg", "only once")
         assertEquals("class A {constructor() : this(1)}", assertError("class A { constructor()\n : this(1) }", ":", "same line"))
@@ -284,6 +286,7 @@ class DeclarationParserTest {
                 assertEquals(listOf(1, 2), tree.diagnostics.map { tree.source.lineAt(it.start) }) // 閉じ忘れと、対応していない宣言
             }
         }
+        assertEquals(2, parse("val x = f(a ?:\nobject B { }").diagnostics.size) // 閉じ忘れと、対応していない宣言
         assertEquals("class A {val x = f(a); fun g() {}; val y = 1}; class B", assertError("class A {\n val x = f(a\n fun g() { }\n val y = 1\n}\nclass B", "a", "')'"))
         assertEquals("class A(val x: Int); fun g() {}; val y = 1", assertError("class A(\n val x: Int\nfun g() { }\nval y = 1", "Int", "')'"))
         assertEquals("fun f(a: Int); class B", assertError("fun f(a: Int\nclass B", "Int", "')'"))
@@ -294,6 +297,15 @@ class DeclarationParserTest {
         assertSame("class A(val x: Int, private val y: Int)")
         assertParsed("class A<T>(val x: Int, private val y: Int, @B val z: Int)", "class A<T>(\nval x: Int,\nprivate val y: Int,\n@B\nval z: Int\n)")
         assertEquals("class A(val x: Int, val y: Int, val z: Int)", assertError("class A(\nval x: Int\nval y: Int,\nval z: Int)", "Int", "','"))
+    }
+
+    @Test
+    fun `閉じ忘れたかっこの後ろのループを読む`() {
+        for (loop in listOf("for x in a {b; c}", "while a {b; c}", "do {b; c} while a", "l@for x in a {b; c}", "l@while a {b; c}")) {
+            val source = loop.replace("; ", "\n").replace("l@", "l@ ")
+            assertBodyError("val a = g(1); $loop; h(2); x = 3", "val a = g(1\n$source\nh(2)\nx = 3", "1", "')'")
+            assertBodyError("g(1, <?>); $loop; h(2)", "g(1,\n$source\nh(2)", ",", "an expression")
+        }
     }
 
     @Test
@@ -343,7 +355,12 @@ class DeclarationParserTest {
         assertError("fun f(\nval x = 1", "(", "a parameter")
         assertError("class A(val private x: Int)", "private", "before 'val'")
         assertError("class A(val vararg x: Int)", "vararg", "before 'val'")
-        assertError("fun f(in: Int)", "in", "`in`")
+        for (word in listOf("in", "for", "while", "do", "class", "fun", "is")) {
+            assertError("fun f($word: Int)", word, "`$word`")
+            assertError("class A(\n$word: Int) { }", word, "`$word`")
+            assertError("fun f(\nx: Int,\n$word: Int) { }", word, "`$word`")
+            assertBodyError("val l = fun (<?>: Int) {}", "val l = fun(\n$word: Int) { }", word, "`$word`")
+        }
     }
 
     // ---- まとめて確かめる ----

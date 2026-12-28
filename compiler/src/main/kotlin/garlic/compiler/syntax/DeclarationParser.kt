@@ -97,6 +97,7 @@ internal abstract class DeclarationParser(lexed: LexedSource) : TypeParser(lexed
         val end = peekToken(modifiers.end)
         reportCurrent(message)
         while (current !== end && !at(END_OF_FILE)) bump()
+        if (at(FOR) || at(WHILE) || at(DO)) bump() // 行頭のループでは skipGarbage が止まる
         skipGarbage(stopAtComma = false)
         wrap(start, ERROR)
     }
@@ -294,7 +295,6 @@ internal abstract class DeclarationParser(lexed: LexedSource) : TypeParser(lexed
         var hasVararg = false
         while (true) {
             if (at(AT)) {
-                if (hasVararg && isClassParameter) reportCurrent("Annotations must come before 'vararg'")
                 annotation()
                 continue
             }
@@ -303,7 +303,7 @@ internal abstract class DeclarationParser(lexed: LexedSource) : TypeParser(lexed
             val message = DeclarationLookahead.UNSUPPORTED_MODIFIERS[word]
             when {
                 word == "vararg" -> {
-                    if (hasVararg && isClassParameter) reportCurrent("'vararg' can be written only once")
+                    if (hasVararg) reportCurrent("'vararg' can be written only once")
                     hasVararg = true
                     bump()
                 }
@@ -312,10 +312,7 @@ internal abstract class DeclarationParser(lexed: LexedSource) : TypeParser(lexed
                     single(SKIPPED)
                 }
                 word !in DeclarationLookahead.MODIFIERS -> break
-                isClassParameter -> {
-                    if (hasVararg) reportCurrent("'$word' must come before 'vararg'")
-                    bump()
-                }
+                isClassParameter -> bump()
                 else -> {
                     reportCurrent("'$word' is not permitted on a function parameter")
                     single(SKIPPED)

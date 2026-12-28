@@ -133,7 +133,7 @@ internal class Parser private constructor(lexed: LexedSource) : DeclarationParse
 
     /** 今の名前が infix 関数か。違えば、`,` やセミコロンや `{` を書き忘れて次に続いた名前とみなす */
     private fun isInfixFunction(): Boolean {
-        if (isAfterUnclosedBracket() || isAtLineStart() && atModifiersOfDeclaration()) return false // ( の閉じ忘れの後の、次の宣言
+        if (isAfterUnclosedBracket() || isAtLineStart() && atModifiersOfDeclaration()) return false // ( の閉じ忘れの後の、次の宣言かループ
         val next = peek(1)
         if (next == LEFT_PAREN && peek(2) == RIGHT_PAREN) return false // f() は呼び出し
         if (next !in END_OF_STATEMENT && !canBeginExpression(next)) return false
@@ -462,9 +462,12 @@ internal class Parser private constructor(lexed: LexedSource) : DeclarationParse
                 reportCurrent("'_' is not a name and has no value")
                 single(ERROR)
             }
-            OBJECT -> {
+            OBJECT -> if (isAfterUnclosedBracket()) {
+                expected("an expression")
+                missing()
+            } else {
                 reportCurrent("Object expressions are not yet supported; use a lambda (SAM conversion) or a class")
-                skipGarbage(kind = ERROR)
+                if (!skipGarbage(kind = ERROR)) missing()
             }
             THROW -> { // 字句解析が報告している
                 bump()

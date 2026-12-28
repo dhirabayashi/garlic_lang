@@ -401,11 +401,12 @@ internal abstract class ParserBase(private val lexed: LexedSource) {
         // かっこを閉じ忘れるとセミコロンが挿入されないので、行頭の宣言やループを手がかりにする
         VAL, VAR, CLASS, INTERFACE, FOR, WHILE, DO -> isAtLineStart()
         FUN -> lookahead.isNamedFunction() && isAtLineStart()
+        LABEL -> isAfterUnclosedBracket()
         AT, IDENTIFIER, OBJECT -> isAfterUnclosedBracket() || isAtLineStart() && atModifiersOfDeclaration()
         else -> false
     }
 
-    /** 今の字句の前で、閉じ忘れたかっこが終わったとみなしたか。今の字句は宣言の始まり */
+    /** 今の字句の前で、閉じ忘れたかっこが終わったとみなしたか。今の字句は宣言かループの始まり */
     protected fun isAfterUnclosedBracket(): Boolean = lexed.bracketEnds.isNotEmpty() && current.start in lexed.bracketEnds
 
     /** 今の字句が、宣言の前の修飾子かアノテーションか */

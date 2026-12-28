@@ -271,10 +271,10 @@ internal abstract class TypeParser(lexed: LexedSource) : ParserBase(lexed) {
     protected fun name(what: String) {
         when {
             at(IDENTIFIER) -> bump()
-            current.kind.isHardKeyword && !isAtLineStart() -> {
+            current.kind.isHardKeyword && (!isAtLineStart() || peek(1) == COLON) -> {
                 val word = textOf(current)
                 reportCurrent(
-                    if (at(CLASS)) "'class' is a keyword; for a class reference, write 'T::class'"
+                    if (at(CLASS) && previousKind == DOT) "'class' is a keyword; for a class reference, write 'T::class'"
                     else "'$word' is a keyword; to use it as a name, write `$word`"
                 )
                 val start = mark()
@@ -318,7 +318,9 @@ internal abstract class TypeParser(lexed: LexedSource) : ParserBase(lexed) {
         }
         while (!isAtClose()) {
             if (canBegin()) {
+                val first = current
                 item()
+                if (current === first) break // item が約束に反して何も読まなくても、必ず終わる
             } else {
                 expected(what)
                 missing()
