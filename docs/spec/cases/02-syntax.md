@@ -918,3 +918,33 @@ fun main() {
     println(f(s))                      // prints: 0
 }
 ```
+
+### function-type-before-an-arrow
+
+Section: [2.7.9](../02-syntax.md#279---after-a-parenthesized-type).
+
+```kotlin
+fun main() {
+    val apply = { f: (Int) -> Int -> f(1) }          // the parameter has the type (Int) -> Int
+    val orNull = { f: ((Int) -> Int)? -> f == null }
+    println(apply { it + 1 })          // prints: 2
+    println(orNull(null))              // prints: true
+}
+```
+
+### parenthesized-type-before-an-arrow
+
+Section: [2.7.9](../02-syntax.md#279---after-a-parenthesized-type).
+
+```kotlin
+fun f(x: Any): Int = when x {
+    is (Int) -> 1                      // error: "(Int) ->" begins a function type
+    else -> 0
+}
+
+fun main() {
+    val b = 1
+    val g = { x: (Int) -> b }          // error: "(Int) -> b" is a function type
+    val h = { f: ((Int) -> Int) -> f } // error: "((Int) -> Int) -> f" is a function type
+}
+```

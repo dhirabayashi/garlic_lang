@@ -670,6 +670,12 @@ val f: String?.() -> Int = { this?.length ?: 0 }
 
 In a function type, the split is made only when the token after `?.` is `(`, so that the `.` begins `FunctionTypeParameters`.
 
+### 2.7.9 `->` after a parenthesized type
+
+In a `Type`, a `->` after a `)` that can end `FunctionTypeParameters` always continues a function type, also where a `->` can follow the type: in the condition of a `when` entry, including the types after `is` and `as` in an expression ([2.6.9](#269-when-expressions)) and in a lambda parameter ([2.6.11](#2611-lambdas-and-anonymous-functions)). Therefore the entry `is (A) -> 1` and the lambda `{ x: (A) -> b }` are compile-time errors: what follows the `->` is read as the result type, and no `->` is left after it. Write `is A -> 1` and `{ x: A -> b }`. A function type in these positions is followed by a second `->`: `{ f: (A) -> B -> f(a) }`. Enclosing it in parentheses does not end it, because `((A) -> B) ->` begins a function type again.
+
+A conforming implementation SHOULD suggest removing the parentheses.
+
 ## 2.8 Interaction with semicolon insertion (informative)
 
 This section reviews the semicolon insertion rule of chapter 1 against this grammar, as announced by the [Provisional] note in [1.5.3](01-lexical-structure.md#153-consequences-informative).
