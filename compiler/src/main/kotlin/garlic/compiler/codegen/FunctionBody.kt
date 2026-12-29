@@ -2,11 +2,12 @@ package garlic.compiler.codegen
 
 import garlic.compiler.check.ArithmeticOperator
 import garlic.compiler.check.Block
+import garlic.compiler.check.CheckedFunction
 import garlic.compiler.check.ComparisonOperator
 import garlic.compiler.check.Expression
+import garlic.compiler.check.Function
 import garlic.compiler.check.LocalVariable
 import garlic.compiler.check.LoopId
-import garlic.compiler.check.MainFunction
 import garlic.compiler.check.Statement
 import garlic.compiler.check.Type
 import garlic.compiler.syntax.SourceText
@@ -28,8 +29,10 @@ import java.lang.constant.MethodTypeDesc
  * 関数 1 つの本体のバイトコードを、[code] に書く。
  *
  * 届かない地点([isReachable] が false)のコードは書かない。
+ *
+ * @param self 関数のあるクラス
  */
-internal class FunctionBody(private val source: SourceText, private val code: CodeBuilder) {
+internal class FunctionBody(private val source: SourceText, private val self: ClassDesc, private val code: CodeBuilder) {
     /**
      * @property start コードの並びで、最初の代入の直後。デバッガには、ここから有効範囲の終わりまで変数を見せる。
      * そのため、`if` の片方の分岐で初めて代入した変数は、もう片方の分岐では代入の前でも見え、無関係な値になる
@@ -60,11 +63,27 @@ internal class FunctionBody(private val source: SourceText, private val code: Co
     /** 最後に行番号の表に書いた行 */
     private var currentLine = 0
 
-    fun write(main: MainFunction) {
-        block(main.body)
-        if (!isReachable) return
-        lineNumber(main.end)
-        code.return_()
+    fun write(function: CheckedFunction) = scope(function.function.parameters) {
+        for (parameter in function.function.parameters) allocate(parameter, code.startLabel())
+        if (!function.function.isPrivate) checkArguments(function)
+        block(function.body)
+        if (isReachable) {
+            check(function.returnType == Type.UNIT || function.body.value != null) { "'${function.function.name}' が値を返さずに終わる" }
+            function.end?.let(::lineNumber)
+            code.return_(resultKind(function.returnType))
+        }
+    }
+
+    /** Java から null を渡されたら、本体を実行する前に panic する(8.4.9) */
+    private fun checkArguments(function: CheckedFunction) {
+        for (parameter in function.function.parameters) {
+            if (kind(parameter.type) != TypeKind.REFERENCE) continue
+            lineNumber(function.nameStart)
+            load(parameter)
+            loadString("The argument for the parameter '${parameter.name}' of the function '${function.function.name}' is null")
+            code.invokestatic(OBJECTS, "requireNonNull", MethodTypeDesc.of(CD_Object, CD_Object, CD_String))
+            code.pop()
+        }
     }
 
     // ---- 文 ----
@@ -89,7 +108,10 @@ internal class FunctionBody(private val source: SourceText, private val code: Co
                 lineNumber(statement.start)
                 store(statement.variable)
             }
-            is Statement.Evaluate -> expression(statement.expression)
+            is Statement.Evaluate -> {
+                expression(statement.expression)
+                if (isReachable) pop(resultKind(statement.expression.type))
+            }
             is Statement.Loop -> loop(statement)
         }
     }
@@ -269,8 +291,20 @@ internal class FunctionBody(private val source: SourceText, private val code: Co
             is Expression.Jump -> {
                 val loop = loops.getValue(expression.loop)
                 // 行き先では、ループの始まりと同じ数の値だけがスタックにある
-                for (kind in pending.drop(loop.pendingCount).asReversed()) if (kind.slotSize() == 2) code.pop2() else code.pop()
+                for (kind in pending.drop(loop.pendingCount).asReversed()) pop(kind)
                 jump(if (expression.isBreak) loop.breakTarget else loop.continueTarget)
+            }
+            is Expression.Return -> { // スタックに残っている値は、JVM が捨てる
+                expression.value?.let(::expression)
+                if (!isReachable) return
+                code.return_(resultKind(expression.value?.type ?: Type.UNIT))
+                isReachable = false
+            }
+            is Expression.Call -> {
+                arguments(expression)
+                if (!isReachable) return
+                lineNumber(expression.start)
+                code.invokestatic(self, expression.function.name, descriptor(expression.function, expression.type))
             }
             is Expression.Println -> {
                 code.getstatic(SYSTEM, "out", PRINT_STREAM)
@@ -279,6 +313,42 @@ internal class FunctionBody(private val source: SourceText, private val code: Co
                 lineNumber(expression.start)
                 code.invokevirtual(PRINT_STREAM, "println", MethodTypeDesc.of(CD_void, descriptor(expression.argument.type)))
             }
+        }
+    }
+
+    /** 引数の値を、関数の引数の順にスタックに積む。評価は、書いた順にする(5.1.1) */
+    private fun arguments(call: Expression.Call) {
+        val isInOrder = call.parameterIndices.withIndex().all { (i, index) -> i == index }
+        if (isInOrder) {
+            val outerPending = pending.size
+            for (argument in call.arguments) {
+                expression(argument)
+                if (!isReachable) break
+                pending += kind(argument.type)
+            }
+            while (pending.size > outerPending) pending.removeLast()
+            return
+        }
+        // 書いた順に一時変数に入れてから、並べ直す
+        val outerCount = allocated.size
+        val outerNext = nextLocal
+        val temporaries = arrayOfNulls<Pair<TypeKind, Int>>(call.arguments.size)
+        for ((argument, index) in call.arguments.zip(call.parameterIndices)) {
+            expression(argument)
+            if (!isReachable) break
+            val kind = kind(argument.type)
+            val slot = newSlot(kind)
+            code.storeLocal(kind, slot)
+            temporaries[index] = kind to slot
+        }
+        if (isReachable) for ((kind, slot) in temporaries.requireNoNulls()) code.loadLocal(kind, slot)
+        nextLocal = endOfSlots(outerCount) ?: outerNext
+    }
+
+    private fun pop(kind: TypeKind) {
+        when (kind.slotSize()) {
+            1 -> code.pop()
+            2 -> code.pop2()
         }
     }
 
@@ -326,13 +396,26 @@ internal class FunctionBody(private val source: SourceText, private val code: Co
             code.storeLocal(kind, slot.index)
             return
         }
+        code.storeLocal(kind, nextLocal)
+        allocate(variable, code.newBoundLabel())
+    }
+
+    /** 次の場所を [variable] のものにする */
+    private fun allocate(variable: LocalVariable, start: Label) {
+        val index = newSlot(kind(variable.type))
+        slots[variable] = Slot(index, nextLocal, start)
+        allocated += variable
+    }
+
+    private fun newSlot(kind: TypeKind): Int {
         val index = nextLocal
         nextLocal += kind.slotSize()
         if (nextLocal > MAX_LOCALS) throw MethodTooLargeException()
-        code.storeLocal(kind, index)
-        slots[variable] = Slot(index, nextLocal, code.newBoundLabel())
-        allocated += variable
+        return index
     }
+
+    /** [allocated] の [from] 番目より後の変数の、場所の終わり。なければ null */
+    private fun endOfSlots(from: Int): Int? = allocated.drop(from).maxOfOrNull { slots.getValue(it).end }
 
     /** [write] の後で、[variables] の場所を空ける */
     private inline fun scope(variables: List<LocalVariable>, write: () -> Unit) {
@@ -350,17 +433,13 @@ internal class FunctionBody(private val source: SourceText, private val code: Co
         }
         inner.removeAll(ended)
         // 外側で宣言した変数に、この中で初めて代入していれば、その場所は残す
-        nextLocal = inner.maxOfOrNull { slots.getValue(it).end } ?: outerNext
+        nextLocal = endOfSlots(outerCount) ?: outerNext
     }
 
     private fun kind(type: Type): TypeKind = TypeKind.from(descriptor(type))
 
-    private fun descriptor(type: Type): ClassDesc = when (type) {
-        Type.INT -> CD_long
-        Type.BOOLEAN -> CD_boolean
-        Type.STRING -> CD_String
-        Type.UNIT, Type.NOTHING -> throw IllegalArgumentException("$type の値はない")
-    }
+    /** 式を実行した後に、スタックにある値。なければ [TypeKind.VOID] */
+    private fun resultKind(type: Type): TypeKind = TypeKind.from(resultDescriptor(type))
 
     // ---- 行番号と定数 ----
 
@@ -394,9 +473,23 @@ internal class FunctionBody(private val source: SourceText, private val code: Co
         /** クラスファイルの中では、UTF-16 の 1 単位が最大で 3 バイトになる */
         const val MAX_CHUNK = 65535 / 3
 
+        val OBJECTS: ClassDesc = ClassDesc.of("java.util.Objects")
         val MATH: ClassDesc = ClassDesc.of("java.lang.Math")
         val SYSTEM: ClassDesc = ClassDesc.of("java.lang.System")
         val PRINT_STREAM: ClassDesc = ClassDesc.of("java.io.PrintStream")
         val STRING_BUILDER: ClassDesc = ClassDesc.of("java.lang.StringBuilder")
     }
 }
+
+private fun descriptor(type: Type): ClassDesc = when (type) {
+    Type.INT -> CD_long
+    Type.BOOLEAN -> CD_boolean
+    Type.STRING -> CD_String
+    Type.UNIT, Type.NOTHING -> throw IllegalArgumentException("$type の値はない")
+}
+
+private fun resultDescriptor(type: Type): ClassDesc = if (type == Type.UNIT) CD_void else descriptor(type)
+
+/** 関数の JVM での型(8.4.7) */
+internal fun descriptor(function: Function, returnType: Type): MethodTypeDesc =
+    MethodTypeDesc.of(resultDescriptor(returnType), function.parameters.map { descriptor(it.type) })

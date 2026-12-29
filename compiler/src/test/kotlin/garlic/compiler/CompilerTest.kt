@@ -68,6 +68,8 @@ class CompilerTest {
     /** 本体のエラーがちょうど 1 つで、[at] の範囲にあり、[message] を含むこと */
     private fun assertError(body: String, at: String, message: String) = assertFileError("fun main() {\n$body\n}", at, message)
 
+    private fun assertFilePrints(expected: String, text: String) = assertEquals(expected, run(compile(text)), text)
+
     private fun assertFileError(text: String, at: String, message: String) {
         val result = compile(text)
         val error = result.diagnostics.singleOrNull() ?: throw AssertionError("$text: エラーは 1 つのはず: ${result.diagnostics}")
@@ -135,16 +137,20 @@ class CompilerTest {
     @Test
     fun `まだ対応していないもの`() {
         for (statement in listOf(
-            "for x in a { }", "a ?: return", "val (a, b) = c", "@A val x = 1", "Unit", "return", "a to b", "a.f()", "main()", "foo(1)", "print(1)", "run { println(1) }",
+            "for x in a { }", "a ?: return", "val (a, b) = c", "@A val x = 1", "Unit", "a to b", "a.f()", "(main)()", "foo(1)", "print(1)", "run { println(1) }",
             "println()", "println(1, 2)", "println(x = 1)", "println(*a)", "println<Int>(1)", "println { }", "fun f() { }",
         )) assertError(statement, statement, "not yet supported")
         for ((statement, target) in listOf("a[0] = 1" to "a[0]", "a.b += 1" to "a.b", "a[0]++" to "a[0]")) assertError(statement, target, "not yet supported")
-        for (argument in listOf("\"\$x\"", "1n", "1.0", "'a'", "null", "\"a\" < \"b\"", "true < false", "1 === 2", "1 &+ 2", "1 and 2", "\"a\" + 1", "f()", "if true { 1 } else { \"a\" }", "if true { } else { }")) assertError("println($argument)", argument, "not yet supported")
-        for (declaration in listOf(
-            "fun main(args: Array<String>) { }", "private fun main() { }", "fun <T> main() { }", "fun A.main() { }", "fun main() = f()", "fun main(): Unit { }",
-            "fun main()", "fun f() { }", "val x = 1", "class A", "test \"a\" { }", "package a", "import a.b", "@file:A",
-        )) assertFileError(declaration, declaration, "not yet supported")
-        assertFileError("fun println(x: Int) { }\nfun main() { println(1) }", "fun println(x: Int) { }", "not yet supported")
+        for (argument in listOf("\"\$x\"", "1n", "1.0", "'a'", "null", "\"a\" < \"b\"", "true < false", "1 === 2", "1 &+ 2", "1 and 2", "\"a\" + 1", "f()", "main()", "println(1)", "if true { 1 } else { \"a\" }", "if true { } else { }")) assertError("println($argument)", argument, "not yet supported")
+        for (declaration in listOf("val x = 1", "class A", "test \"a\" { }", "package a", "import a.b", "@file:A")) assertFileError(declaration, declaration, "not yet supported")
+        for ((declaration, at) in listOf(
+            "fun main(args: Array<String>) { }" to "Array<String>", "fun <T> f() { }" to "f", "fun A.f() { }" to "A", "infix fun A.f(x: Int) { }" to "A",
+            "fun f(x: Int = 1) { }" to "x: Int = 1", "fun f(vararg x: Int) { }" to "vararg x: Int", "fun f(@A x: Int) { }" to "@A x: Int",
+            "inline fun f() { }" to "inline", "@A fun f() { }" to "@A", "fun f(x: Unit) { }" to "Unit", "fun f(): Nothing { while true { } }" to "Nothing",
+            "fun f() = if true { while true { } } else { while true { } }" to "if true { while true { } } else { while true { } }",
+        )) assertFileError(declaration, at, "not yet supported")
+        // 仕様書 10.1.1 では警告にするもの
+        for (declaration in listOf("fun main(): Int = 1", "fun main() = 1", "fun main(x: Int) { }")) assertFileError(declaration, "main", "not yet supported")
     }
 
     @Test
@@ -237,13 +243,16 @@ class CompilerTest {
             "var x: BigInt" to "x = 100000000000000000000\nx += 100000000000000000000\nx++\nprintln(100000000000000000000 + x)",
             "val (a, b) = f()" to "println(a + b)",
             "val x = f()" to "println(x)\nprintln(-x)",
+            "fun g(): Int { return 1 }" to "val x: Int = g()\ng(1, \"a\")",
+            "class A" to "A()\nprintln(A)",
+            "val f = { x: Int -> x }" to "f(1)\nprintln(f(2) + 1)",
         )) {
             assertEquals(1, compile("fun main() {\n$statement\n$rest\n}").diagnostics.size, statement)
         }
         for (update in listOf("x += 1", "x++", "println(x++)")) assertError("var x: Int\n$update\nprintln(x)", "x", "not been assigned")
         for (operator in listOf("=", "+=")) {
             val errors = compile("fun main() {\nval x: Int\nnope $operator run { x = 1; 2 }\nprintln(x)\n}").diagnostics
-            assertEquals(listOf("The name 'nope' cannot be found", "This expression is not yet supported"), errors.map { it.message })
+            assertEquals(listOf("The name 'nope' cannot be found", "The function 'run' cannot be found; functions of the standard library other than 'println' are not yet supported"), errors.map { it.message })
         }
         assertEquals(listOf("a", "b"), compile("fun main() { a += b }").diagnostics.map { it.message.split("'")[1] })
         assertError("var x = 1; val x = 2; x = 3", "x", "already declared")
@@ -251,7 +260,11 @@ class CompilerTest {
         assertError("println(Unit)", "Unit", "not yet supported")
         assertEquals("The value does not fit in Int", compile("fun main() { val s: String = 9223372036854775808 }").diagnostics.single().message)
         assertError("val x: Int\nrun { x = 1 }\nprintln(x)", "run { x = 1 }", "not yet supported")
-        assertError("val x: Int\nwhile true { return }\nprintln(x)", "return", "not yet supported")
+        for (declaration in listOf("fun f(x: Int = 1): Int = x", "fun <T> f(x: T): T = x", "fun <T> f(x: T, y: Int): T = f", "class f")) {
+            assertEquals(1, compile("$declaration\nfun main() {\nval x: Int = f(1, 2)\nprintln(f())\n}").diagnostics.size, declaration)
+        }
+        assertFileError("fun f(x: A): Int = 1\nfun main() {\nval n: Int\nwhile true { f(1) }\nprintln(n + f(\"a\"))\n}", "A", "not yet supported")
+        assertFileError("fun <T> f(x: T) { }\nfun main() { val a = f; println(f) }", "f", "not yet supported")
         assertEquals(1, compile("fun main() { nope = if true { 100000000000000000000 } else { \"a\" } }").diagnostics.size)
         assertFileError("val x = 1\nfun main() { println(x) }", "val x = 1", "not yet supported")
     }
@@ -411,8 +424,8 @@ class CompilerTest {
     fun `1 つの間違いに、エラーを重ねない`() {
         val c = "var c = 1\n"
         assertError("${c}val x: Int\nif c > 0 { x = 1 }\nx = 2\nprintln(x)", "x", "may already have a value")
-        assertError("val x: Int = if true { 1 } else { return\nprintln(1) }", "return", "not yet supported")
-        assertError("val x = if true { 1 } else { return; println(1) }", "return", "not yet supported")
+        assertPrints("1\n", "val x: Int = if true { 1 } else { return\nprintln(1) }\nprintln(x)")
+        assertPrints("1\n", "val x = if true { 1 } else { return; println(1) }\nprintln(x)")
         assertError("if val n; n > 0 { println(n) }", "val n", "needs an initializer")
         assertError("val x\nx = 1\nprintln(x)", "val x", "needs a type or an initializer")
         assertError("val x: Int = if true { if true { println(1) } } else { 2 }", "if true { println(1) }", "needs an 'else' branch")
@@ -429,6 +442,257 @@ class CompilerTest {
         assertPrints("1\n", "val n = 0\nprintln(" + (1..1_500).joinToString(" else ") { "if n == $it { $it }" } + " else { 1 })")
         // 32767 バイトより遠くへ飛ぶ
         assertPrints("7000\n", "var i = 0\nvar n = 0\nwhile i < 2 {\n" + "n++\n".repeat(3_500) + "i++\n}\nprintln(n)")
+    }
+
+    @Test
+    fun `7_5 関数の呼び出しと return`() {
+        assertFilePrints("3\ntrue\nab\n8\n", """
+            fun main() {
+                println(add(1, 2))
+                println(isEven(4))
+                println(name(true)); hello("b")
+                println(twice(add(1, 1)) * 2)
+            }
+            fun add(a: Int, b: Int): Int { return a + b }
+            fun isEven(n: Int): Boolean { return n % 2 == 0 }
+            fun name(b: Boolean): String { if b { return "ab" }; return "no" }
+            fun hello(s: String) { if s == "b" { return }; println(s) }
+            fun twice(x: Int) = x * 2
+        """)
+        assertFilePrints("120\n55\n1\n0\n", """
+            fun fact(n: Int): Int = if n <= 1 { 1 } else { n * fact(n - 1) }
+            fun fib(n: Int): Int { if n < 2 { return n } else { return fib(n - 1) + fib(n - 2) } }
+            fun even(n: Int): Boolean { if n == 0 { return true }; return odd(n - 1) }
+            fun odd(n: Int): Boolean { if n == 0 { return false }; return even(n - 1) }
+            fun main() { println(fact(5)); println(fib(10)); println(if even(10) { 1 } else { 0 }); println(if odd(10) { 1 } else { 0 }) }
+        """)
+        // 値を捨てる文と、Unit の関数
+        assertFilePrints("i\nb\ns\nu\nu\nu\nend\n", """
+            fun i(): Int { println("i"); return 1 }
+            fun b(): Boolean { println("b"); return true }
+            fun s(): String { println("s"); return "" }
+            fun u() = println("u")
+            fun v(): Unit = if true { u() } else { println("x") }
+            fun w() { return (u()) }
+            fun main() = end(); fun end() { i(); (b()); if true { s() } else { i() }; u(); v(); w(); println("end"); return; println("x") }
+        """)
+    }
+
+    @Test
+    fun `5_13 return を、いろいろな式の中に書く`() {
+        fun f(body: String, vararg expected: Pair<String, Any>) {
+            for ((argument, value) in expected) assertFilePrints("$value\n", "fun g(a: Int, s: String, b: Int): Int = a + b\nfun f(n: Int): Int {\n$body\n}\nfun main() { println(f($argument)) }")
+        }
+        f("var i = 0\nwhile true { i++; if i * i > n { return i } }", "10" to 4)
+        f("do { return n } while true", "3" to 3)
+        f("while n > 0 { return 1 }\nreturn@f 2", "1" to 1, "0" to 2)
+        f("val x: Int = if n > 0 { n } else { return -1 }\nreturn x * 10", "2" to 20, "0" to -1)
+        // 演算や引数の途中の値がスタックに残っている
+        f("return 1 + n * (if n > 0 { 2 } else { return 7 })", "3" to 7, "0" to 7, "4" to 9)
+        f("return g(1, \"a\", if n > 0 { n } else { return 7 })", "3" to 4, "0" to 7)
+        f("return g(b = n, s = \"a\", a = if n > 0 { n } else { return 7 })", "3" to 6, "0" to 7)
+        f("var t = 0; var i = 0\nwhile i < 5 { i++; t = g(t, \"a\", if i == n { continue } else { i }) }\nreturn t", "9" to 15, "2" to 13)
+        f("var t = 0; while true { t = g(s = \"a\", b = t, a = if t > n { break } else { 2 }) }\nreturn t", "3" to 4)
+        f("return return n", "3" to 3)
+        f("if n > 0 && (if n > 5 { return 5 } else { true }) { return 1 }\nreturn 0", "9" to 5, "2" to 1, "0" to 0)
+        f("g(1, return n, 2)", "3" to 3)
+        // 条件や、論理演算の右
+        f("val b = n > 0 && return 1\nreturn if b { 5 } else { 6 }", "1" to 1, "0" to 6)
+        f("if n == 0 || return 2 { return 3 }\nreturn 4", "0" to 3, "1" to 2)
+        f("while return n { }", "3" to 3)
+        f("do { } while return n", "3" to 3)
+        f("do { return n } while false", "3" to 3)
+        f("var x = 10; x -= g(1, \"a\", 2); x *= g(x++, \"a\", 0); x += if x > n { g(1, \"a\", 0) } else { return -1 }\nreturn x", "3" to 50, "49" to -1)
+        assertFileError("fun f(c: Boolean): Int { do { if c { continue }; return 1 } while false }", "}", "reach its end")
+        f("val x: Int\nif n > 0 { x = 1 } else { return 0 }\nreturn x", "1" to 1, "0" to 0)
+    }
+
+    @Test
+    fun `5_5_1 名前付き引数は、書いた順に評価する`() {
+        val f = "fun t(n: Int): Int { println(n); return n }\nfun s(x: String): String { println(x); return x }\nfun f(a: Int, b: String, c: Boolean, d: Int): Int { println(b); println(c); return a - d }\n"
+        for ((call, output) in listOf(
+            "f(t(5), s(\"b\"), true, t(3))" to "5 b 3 b true 2",
+            "f(d = t(3), c = true, b = s(\"b\"), a = t(5))" to "3 b 5 b true 2",
+            "f(a = t(5), s(\"b\"), c = true, t(3))" to "5 b 3 b true 2",
+            "f(t(5), d = t(3), c = 1 > 2, b = s(\"b\"))" to "5 3 b b false 2",
+            "f(d = f(d = 1, a = 2, b = \"x\", c = true), a = f(3, d = 1, b = \"y\", c = true), b = \"z\", c = true)" to "x true y true z true 1",
+        )) assertFilePrints(output.replace(" ", "\n") + "\n", "${f}fun main() { println($call) }")
+        // 引数の中で、外側の変数に初めて代入する
+        assertFilePrints("1\n8\n5\n", "fun f(a: Int, b: Int): Int { return a - b }\nfun main() {\nval x: Int\nval y = f(b = 2, a = if true { x = 5; val z = 3; z } else { x = 6; 0 })\nval w = 8\nprintln(y); println(w); println(x)\n}")
+        val g = "fun g(x: Int, y: Int): Int = x\n"
+        for ((call, at, message) in listOf(
+            Triple("g(1)", "g(1)", "no argument for 'y'"), Triple("g()", "g()", "no argument for 'x', 'y'"), Triple("g(1, 2, 3)", "3", "Too many arguments"),
+            Triple("g(1, z = 2)", "z", "no parameter 'z'"), Triple("g(1, x = 2)", "x = 2", "already has an argument"), Triple("g(y = 1, 2)", "2", "needs a name"),
+            Triple("g(1, 2, x = 3)", "x = 3", "already has an argument"), Triple("g(1, *2)", "*2", "vararg"), Triple("g<Int>(1, 2)", "g<Int>(1, 2)", "no type parameters"),
+            Triple("g(1, 2) { }", "{ }", "no parameter for a lambda"), Triple("g(1, \"a\")", "\"a\"", "String, but Int is expected"),
+            Triple("g(1, println(1))", "println(1)", "Unit, but Int is expected"), Triple("g(9223372036854775808, 1)", "9223372036854775808", "does not fit in Int"),
+        )) assertFileError("${g}fun main() { $call }", at, message)
+    }
+
+    @Test
+    fun `5_5_4 同じ名前の関数から選ぶ`() {
+        val f = "fun f(x: Int) { println(\"Int\") }\nfun f(x: String) { println(\"String\") }\nfun f(x: Int, y: Int) { println(\"2\") }\nfun f() { println(\"0\") }\nfun f(a: String, b: Int) { println(\"SI\") }\nfun f(b: Int, a: String) { println(\"IS\") }\n"
+        assertFilePrints("Int\nString\n2\n0\nSI\nIS\n2\n", "${f}fun main() { f(1); f(\"a\"); f(1, 2); f(); f(\"a\", b = 1); f(1, \"a\"); f(y = 1, x = 2) }")
+        assertFileError("${f}fun main() { f(true) }", "f(true)", "types Boolean")
+        assertFileError("${f}fun main() { f(1, 2, 3) }", "f(1, 2, 3)", "None of the functions")
+        assertFileError("${f}fun main() { f(a = \"a\", b = 1) }", "f(a = \"a\", b = 1)", "ambiguous")
+        assertFileError("${f}fun main() { f(return) }", "f(return)", "ambiguous")
+        // 同じパッケージの関数は、標準の println より先に調べる。当てはまらなければ、標準のものを使う(5.5.2)
+        assertFilePrints("mine\na\n", "fun println(x: Int) { println(\"mine\") }\nfun main() { println(1); println(\"a\") }")
+        assertFilePrints("mine\na\n", "fun println() { println(\"mine\") }\nfun main() { println(); println(\"a\") }")
+        // 変数は、呼び出しの候補にならない
+        assertFilePrints("3\n", "fun f(x: Int): Int = x\nfun main() { val f = 3; println(f(f)) }")
+    }
+
+    @Test
+    fun `7_2_5 と 7_4 と 7_5_1 関数の宣言の誤り`() {
+        val duplicate = "fun f(x: Int) { }\nfun f(y: Int): Int = 1"
+        assertEquals(duplicate.lastIndexOf("f("), compile(duplicate).diagnostics.single().start)
+        assertFileError("fun f(x: Int, x: String): Int = x + 1", "x", "already declared")
+        assertFileError("fun f(x: Int, x: String) { }", "x", "already declared")
+        assertFileError("fun f(x: Int)", "fun f(x: Int)", "needs a body")
+        assertFileError("fun f(x: Int) { x = 1 }", "x", "is a parameter")
+        assertFileError("fun f(x: Int) { x++ }", "x", "is a parameter")
+        assertFileError("fun f(x: Int) { return; x += 1 }", "x", "is a parameter")
+        assertFilePrints("2\n1\n", "fun f(x: Int) { if true { val x = 2; println(x) }; println(x) }\nfun main() { f(1) }")
+        assertFilePrints("2\n", "fun f(x: Int) { val x = 2; println(x) }\nfun main() { f(1) }")
+        assertFileError("public public fun f() { }", "public", "more than once")
+        assertFileError("public private fun f() { }", "private", "together with 'public'")
+        for (word in listOf("protected", "open", "abstract", "override", "const", "data", "sealed", "enum")) assertFileError("$word fun f() { }", word, "top-level function")
+        for (word in listOf("infix", "operator")) assertFileError("$word fun plus(x: Int) { }", word, "extension function")
+        val parameters = (1..128).joinToString { "x$it: Int" }
+        assertFileError("fun f($parameters) { }", "f", "too many parameters")
+        assertEquals(emptyList(), compile("fun f(${(1..127).joinToString { "x$it: Int" }}, y: Boolean) { }").diagnostics)
+        val name = "あ".repeat(21_846)
+        assertFileError("fun $name() { }", name, "too long")
+    }
+
+    @Test
+    fun `6_1_2 と 5_13 戻り値の誤り`() {
+        for (body in listOf("", "println(1)", "if x > 0 { return 1 }", "while x > 0 { return 1 }", "while true { if x > 0 { break }; return 1 }", "x > 0 && return 1".let { "val b = $it" })) {
+            val text = "fun f(x: Int): Int { $body }"
+            val error = compile(text).diagnostics.single()
+            assertEquals(text.length - 1 to text.length, error.start to error.end, body)
+            assertTrue("reach its end" in error.message, body)
+        }
+        assertFileError("fun f(): Int {\nreturn\n1\n}", "1", "same line as 'return'")
+        assertEquals(2, compile("fun f(): Int { return; 1 }").diagnostics.size)
+        assertFileError("fun f(x: Int): Int = x\nfun main() {\nval a = f\n(1)\nprintln(a)\n}", "(1)", "to call 'f'")
+        assertFileError("fun f(x: Int): Int = x\nfun main() {\nf\n(1)\n}", "(1)", "to call 'f'")
+        assertEquals(2, compile("fun f(x: Int): Int = x\nfun main() { val a = f; (1) }").diagnostics.size)
+        assertFileError("fun f(x: Int): Int = x\nfun main() { println(f) }", "f", "'f' is a function")
+        assertFileError("fun g(): Int = 1\nfun f(): Int {\nreturn\ng()\n}", "return", "needs a value of the type Int")
+        assertFileError("fun f(): Int { return }", "return", "needs a value of the type Int")
+        assertFileError("fun f(): Int { return \"a\" }", "\"a\"", "String, but Int is expected")
+        assertFileError("fun f(): Int = \"a\"", "\"a\"", "String, but Int is expected")
+        assertFileError("fun f(): Int = println(1)", "println(1)", "Unit, but Int is expected")
+        assertFileError("fun f(): Int = if true { println(1) } else { 1 }", "println(1)", "Unit, but Int is expected")
+        assertFileError("fun g(): String = \"\"\nfun f(): Int = if true { g() } else { 1 }", "g()", "String, but Int is expected")
+        assertFileError("fun f(x: Int) { return x }", "x", "Int, but Unit is expected")
+        assertFileError("fun f(): Unit = 1", "1", "Int, but Unit is expected")
+        assertFileError("fun g(): Int = 1\nfun f(): Unit = g()", "g()", "Int, but Unit is expected")
+        assertFileError("fun f(x: Int) = if x > 0 { 1 } else { return 2 }", "return 2", "write the return type")
+        assertFileError("fun f() { return@g }", "return@g", "label 'g'")
+        assertFileError("fun f(): Int { while true { return@f \"a\" } }", "\"a\"", "String, but Int is expected")
+    }
+
+    @Test
+    fun `3_14 戻り値の型の推論`() {
+        assertFilePrints("5\n", "fun main() = println(a())\nfun a() = b() + 1\nfun b() = c(true)\nfun c(x: Boolean) = if x { 4 } else { 3 }")
+        assertFileError("fun f(n: Int) = if n <= 1 { 1 } else { n * f(n - 1) }", "f", "write the return type")
+        fun names(text: String) = compile(text).diagnostics.map { text.substring(it.start, it.end) to ("depends on itself" in it.message) }
+        // 循環に入っていない関数は、報告しない
+        assertEquals(listOf("a" to true, "b" to true), names("fun c() = a()\nfun a() = b()\nfun b() = a()\nfun main() { println(c()); println(a() + 1) }"))
+        assertEquals(listOf("a" to true), names("fun a() = a() + a()"))
+        for (text in listOf("fun b() = c() + d()\nfun c() = b()\nfun d() = c()", "fun d() = c()\nfun b() = c() + d()\nfun c() = b()", "fun c() = b()\nfun d() = c()\nfun e() = 1 + d()\nfun b() = c() + d()")) {
+            assertEquals(setOf("b" to true, "c" to true, "d" to true), names(text).toSet(), text) // 宣言の順によらない
+        }
+        assertEquals(listOf("nope" to false), names("fun a() = nope + b() + c()\nfun b() = 1\nfun c() = b()")) // やり直しても、重ねて報告しない
+        assertEquals(3_000, names((0..<3_000).joinToString("\n") { "fun f$it() = f${(it + 1) % 3_000}()" }).size)
+        assertFilePrints("1\n", "fun a() = b()\nfun b(): Int = if true { 1 } else { a() }\nfun main() { println(a()) }")
+        assertFilePrints("1\n", "fun f(x: String) = f(1)\nfun f(x: Int) = x\nfun main() { println(f(\"\")) }")
+        val chain = (1..3_000).joinToString("\n") { "fun f$it() = " + "(".repeat(20) + "f${it + 1}()" + ")".repeat(20) }
+        assertFilePrints("1\n", "$chain\nfun f3001() = 1\nfun main() { println(f1()) }")
+    }
+
+    @Test
+    fun `関数の中の panic の行`() {
+        val f = "fun f(x: Int): Int = x\n"
+        for (use in listOf("x += f(1)", "f(x + 1)", "f(x++)", "f(x) + 1".let { "println($it)" }, "println(-f(-x - 1))", "f(1 / f(0))")) {
+            assertIs<ArithmeticException>(execute(compile("${f}fun main() { var x = 9223372036854775807; $use }")).second, use)
+        }
+        val text = "fun f(x: Int): Int {\n  return x + 1\n}\nfun main() {\n  println(1)\n  f(\n    9223372036854775807)\n}"
+        val (output, panic) = execute(compile(text))
+        assertIs<ArithmeticException>(panic)
+        assertEquals("1\n", output)
+        assertEquals(listOf("f" to 2, "main" to 6), panic.stackTrace.filter { it.fileName == "hello.grlc" }.take(2).map { it.methodName to it.lineNumber })
+    }
+
+    @Test
+    fun `8_4 Java から見た関数`() {
+        val text = "fun f(a: Int, b: Boolean, s: String): String { println(\"body\"); return s }\ninternal fun g(s: String, t: String) { }\nprivate fun h(s: String) { }\nprivate fun main() { h(\"\") }"
+        val type = load(compile(text))
+        assertEquals("", run(compile(text)))
+        val methods = type.declaredMethods.associateBy { it.name + it.parameterCount }
+        val f = methods.getValue("f3")
+        assertEquals(listOf(Long::class.java, Boolean::class.java, String::class.java, String::class.java), f.parameterTypes.toList() + f.returnType)
+        assertEquals(Modifier.PUBLIC or Modifier.STATIC, f.modifiers)
+        assertEquals(Modifier.PUBLIC or Modifier.STATIC, methods.getValue("g2").modifiers)
+        assertEquals(Modifier.PRIVATE or Modifier.STATIC, methods.getValue("h1").modifiers)
+        assertEquals(Modifier.PRIVATE or Modifier.STATIC, methods.getValue("main0").modifiers)
+        // 8.4.9。本体より先に、引数の順に調べる
+        fun panicOf(name: String, vararg arguments: Any?): Throwable? = try {
+            methods.getValue(name).apply { isAccessible = true }.invoke(null, *arguments)
+            null
+        } catch (e: InvocationTargetException) {
+            e.targetException
+        }
+        val saved = System.out
+        val output = ByteArrayOutputStream()
+        System.setOut(PrintStream(output, true, Charsets.UTF_8))
+        val panic = try {
+            panicOf("f3", 1L, true, null)
+        } finally {
+            System.setOut(saved)
+        }
+        assertIs<NullPointerException>(panic)
+        assertEquals("" to 1, output.toString(Charsets.UTF_8) to lineOf(panic))
+        assertTrue("'s'" in panic.message!! && "'f'" in panic.message!!)
+        assertTrue("'s'" in panicOf("g2", null, null)!!.message!!)
+        assertTrue("'t'" in panicOf("g2", "", null)!!.message!!)
+        assertNull(panicOf("h1", null))
+    }
+
+    @Test
+    fun `main 関数のないファイルもクラスになる`() {
+        val result = compile("fun f(x: Int, s: String): Int {\n  val y = x\n  return y\n}")
+        assertNull(result.mainClass)
+        assertEquals(setOf("HelloGarlic"), result.classes.keys)
+        val type = MemoryClassLoader(result.classes).loadClass("HelloGarlic")
+        assertEquals(listOf("f"), type.declaredMethods.map { it.name })
+        assertEquals(7L, type.declaredMethods.single().invoke(null, 7L, ""))
+        val code = ClassFile.of().parse(result.classes.values.single()).methods().single().findAttribute(Attributes.code()).get()
+        val table = code.findAttribute(Attributes.localVariableTable()).get().localVariables()
+        assertEquals(listOf("x:0:0", "s:2:0"), table.filter { it.startPc() == 0 }.map { "${it.name().stringValue()}:${it.slot()}:${it.startPc()}" }.sortedBy { it.substringAfter(":") })
+        assertTrue(table.any { it.name().stringValue() == "y" && it.slot() == 3 })
+        // 引数のない main があれば、ほかの main は、ふつうの関数
+        assertFilePrints("1\n", "fun main(x: Int): Int = x\nfun main() { println(main(1)) }")
+    }
+
+    @Test
+    fun `大きすぎる関数だけを報告する`() {
+        val big = "println(1)\n".repeat(10_000)
+        val text = "fun f() {\n$big}\nfun g() { }\nfun h() {\n$big}"
+        assertEquals(listOf("f", "h"), compile(text).diagnostics.map { text.substring(it.start, it.end) })
+        // 128 個の名前と、9 個の引数の型の 512 通りの組み合わせ
+        fun methods(count: Int) = (0..<count).joinToString("\n") { i ->
+            "fun f${i / 512}(" + (0..<9).joinToString { "p$it: " + if (i shr it and 1 == 0) "Int" else "Boolean" } + ") { }"
+        }
+        val fits = compile(methods(65_534) + "\nfun g() { }")
+        assertEquals("HelloGarlic", MemoryClassLoader(fits.classes).loadClass("HelloGarlic").name) // 数が多いので、ClassFile.verify は使わない
+        assertTrue("The file is too large" in compile(methods(65_536)).diagnostics.single().message)
+        val constants = (0..<5).joinToString("\n") { k -> "fun f$k() {\n" + (1..7_000).joinToString("\n") { "println(${k * 7_000 + it + 1})" } + "\n}" }
+        assertTrue("The file is too large" in compile(constants).diagnostics.single().message)
     }
 
     @Test
@@ -526,11 +790,23 @@ class CompilerTest {
         "01-lexical-structure/bom-at-start", "01-lexical-structure/line-terminators", "01-lexical-structure/nested-block-comment",
         "01-lexical-structure/comment-markers-in-string", "01-lexical-structure/block-comment-acts-as-line-terminator",
         "01-lexical-structure/quoted-underscore", "01-lexical-structure/quoted-same-as-plain", "01-lexical-structure/explicit-semicolons",
-        "01-lexical-structure/operator-at-line-start", "01-lexical-structure/soft-keywords-as-names", "01-lexical-structure/integer-literals",
-        "02-syntax/no-block-statement", "02-syntax/double-negation", "03-types/int-is-64-bit", "04-conversions/smallest-int-literal",
-        "04-conversions/literal-arithmetic-rounds-toward-zero", "04-conversions/division-by-zero-at-run-time",
-        "06-statements/val-in-a-loop-that-is-left", "06-statements/do-while-condition-uses-the-body",
-        "06-statements/while-and-do-while", "06-statements/continue-in-while-and-do-while",
+        "01-lexical-structure/operator-at-line-start", "01-lexical-structure/return-at-line-end", "01-lexical-structure/soft-keywords-as-names",
+        "01-lexical-structure/integer-literals", "02-syntax/no-block-statement", "02-syntax/double-negation", "02-syntax/postfix-on-next-line",
+        "03-types/int-is-64-bit", "04-conversions/smallest-int-literal", "04-conversions/literal-arithmetic-rounds-toward-zero",
+        "04-conversions/division-by-zero-at-run-time", "05-expressions/operands-left-to-right", "05-expressions/named-arguments-in-written-order",
+        "05-expressions/return-in-an-operand", "05-expressions/not-assignable-to-the-expected-type",
+        "05-expressions/local-used-before-its-declaration-without-outer", "05-expressions/initializer-uses-the-outer-variable",
+        "05-expressions/positional-and-named-arguments", "05-expressions/positional-after-named-at-another-position",
+        "05-expressions/logical-operator-errors", "05-expressions/equality-evaluates-both-operands",
+        "05-expressions/if-used-as-an-expression-needs-else", "05-expressions/branch-not-assignable-to-the-expected-type",
+        "05-expressions/if-used-as-a-statement", "05-expressions/variables-of-the-initializer-in-else-if",
+        "05-expressions/return-and-the-return-type", "06-statements/loop-with-the-condition-true",
+        "06-statements/loop-with-the-condition-true-and-a-break", "06-statements/unreachable-statement",
+        "06-statements/local-variable-without-an-initializer", "06-statements/hiding", "06-statements/variable-in-its-own-initializer",
+        "06-statements/val-not-assigned-on-every-path", "06-statements/val-in-a-loop", "06-statements/val-in-a-loop-that-is-left",
+        "06-statements/do-while-condition-uses-the-body", "06-statements/continue-that-skips-a-declaration", "06-statements/while-and-do-while",
+        "06-statements/conditions-of-loops-must-be-boolean", "06-statements/continue-in-while-and-do-while",
+        "10-program-execution/main-without-a-parameter", "10-program-execution/main-with-an-expression-body",
     )
 
     /**
@@ -553,8 +829,9 @@ class CompilerTest {
                 // 複数の行にまたがるエラーは、そのうちの 1 行に印があればよい
                 val lines = result.diagnostics.map { source.lineAt(it.start)..source.lineAt(it.end - 1) }
                 assertTrue(lines.all { range -> range.any { it in expected.errors } } && expected.errors.all { line -> lines.any { line in it } }, "${case.id}: $lines")
-            } else if (result.mainClass != null) {
+            } else if (result.diagnostics.isEmpty() && result.classes.isNotEmpty()) {
                 supported += case.id
+                if (result.mainClass == null) continue
                 val (output, panic) = execute(result)
                 assertEquals(expected.prints.toSortedMap().values.flatten(), output.lines().dropLast(1), case.id)
                 assertEquals(expected.panics, panic?.let(::lineOf), case.id)

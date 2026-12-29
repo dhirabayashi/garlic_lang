@@ -47,11 +47,17 @@ internal class Flow private constructor(val isReachable: Boolean, private val as
  * @property index 関数の中での通し番号
  * @property loopDepth 宣言を囲むループの数
  */
-internal class Local(val isVar: Boolean, val variable: LocalVariable?, val index: Int, val loopDepth: Int)
+internal class Local(val isVar: Boolean, val variable: LocalVariable?, val index: Int, val loopDepth: Int, val isParameter: Boolean = false)
 
 /** 名前の有効範囲(6.2.2)。[variables] には、ここで宣言した変数を集める */
 internal class Scope(val parent: Scope?, val variables: MutableList<LocalVariable> = mutableListOf()) {
     val locals = HashMap<String, Local>()
+
+    /** ここで宣言した、対応していない関数とクラスの名前 */
+    val unknownNames = HashSet<String>()
+
+    /** 対応していない宣言が表す名前かもしれないか */
+    fun isUnknown(name: String): Boolean = generateSequence(this) { it.parent }.any { name in it.unknownNames }
 
     fun find(name: String): Local? = generateSequence(this) { it.parent }.firstNotNullOfOrNull { it.locals[name] }
 }

@@ -5,12 +5,13 @@ import garlic.compiler.syntax.*
 /**
  * 型検査。構文の誤りのない木だけを受け取る。
  *
- * 今は、引数のない `fun main() { ... }` だけに対応する。本体は [BodyChecker] が検査する。
+ * 今は、トップレベルの関数だけに対応する。関数は [Functions] が検査する。
  * 対応していないものは、黙って無視せずに、まだ対応していないというエラーにする。
  */
 class Checker private constructor(private val tree: SyntaxTree) {
     private val file = SourceFile(tree.root)
     private val diagnostics = mutableListOf<Diagnostic>()
+    private val functions = Functions(tree, file, diagnostics)
 
     private fun check(): CheckedFile {
         for (node in tree.root.nodes) {
@@ -21,27 +22,17 @@ class Checker private constructor(private val tree: SyntaxTree) {
                 else -> {}
             }
         }
-        var main: MainFunction? = null
         for (declaration in file.declarations) {
-            if (declaration !is FunctionDeclaration || !isSupportedMain(declaration)) {
-                unsupported(declaration.node, "Declarations other than 'fun main() { ... }' are")
+            if (declaration is FunctionDeclaration) {
+                functions.add(declaration)
                 continue
             }
-            val body = declaration.body!!
-            val function = MainFunction(BodyChecker(tree, file, diagnostics).check(body), body.node.end - 1)
-            if (main != null) { // 7.2.5
-                val name = declaration.name!!
-                diagnostics += Diagnostic(name.start, name.end, "The function 'main' is already declared in this file")
-            }
-            main = function
+            unsupported(declaration.node, "Declarations other than functions are")
+            if (declaration is PropertyDeclaration) functions.addUnknown(declaration.name)
+            if (declaration is ClassDeclaration) functions.addUnknown(declaration.name)
         }
-        return CheckedFile(main)
+        return functions.checkAll()
     }
-
-    private fun isSupportedMain(function: FunctionDeclaration): Boolean =
-        function.name?.value == "main" && function.modifiers.node == null && function.typeParameters.isEmpty() &&
-            function.receiver == null && function.parameters.isEmpty() && function.returnType == null &&
-            function.constraints.isEmpty() && function.body != null
 
     private fun unsupported(at: SyntaxElement, what: String) {
         diagnostics += unsupportedDiagnostic(at, what)

@@ -10,7 +10,10 @@ import java.math.BigInteger
  *
  * 式の検査は、誤りがあれば報告して null を返す。null を受け取った側は、同じ誤りから生まれるエラーを重ねて出さない。
  */
-internal class BodyChecker(private val tree: SyntaxTree, private val file: SourceFile, private val diagnostics: MutableList<Diagnostic>) {
+internal class BodyChecker(
+    private val tree: SyntaxTree, private val functions: Functions, private val diagnostics: MutableList<Diagnostic>,
+    private val function: FunctionContext,
+) {
     private var scope = Scope(parent = null)
     private var localCount = 0
 
@@ -23,7 +26,36 @@ internal class BodyChecker(private val tree: SyntaxTree, private val file: Sourc
     /** 対応していない文や式があったか。その中で代入やジャンプをしたかもしれないので、後は代入の有無も、届くかどうかも判定しない */
     private var isFlowUnknown = false
 
-    fun check(body: SyntaxBlock): Block = block(body)
+    /** @param parameters 名前と、それが表す変数 */
+    fun check(parameters: List<Pair<Token, LocalVariable>>, body: SyntaxBlock): Block {
+        parameters.forEach { (name, variable) -> parameter(name, variable) }
+        val block = block(body)
+        if (function.returnType != Type.UNIT && flow.isReachable && !isFlowUnknown) { // 6.1.2
+            val end = body.node.end
+            diagnostics += Diagnostic(end - 1, end, "The function '${function.name}' can reach its end without returning a value of the type ${function.returnType}")
+        }
+        return block
+    }
+
+    /** `= 式` の本体。型が決まらなければ null */
+    fun check(parameters: List<Pair<Token, LocalVariable>>, body: ExpressionSyntax): Block? {
+        parameters.forEach { (name, variable) -> parameter(name, variable) }
+        return result(body, function.returnType)?.let { Block(emptyList(), emptyList(), it, body.node.start) }
+    }
+
+    /** 引数の有効範囲は、本体のブロックの外側になる(6.2.2) */
+    private fun parameter(name: Token, variable: LocalVariable) {
+        // 同じ名前の引数が 2 つあれば、どちらのつもりか分からないので、使い方は調べない
+        val local = Local(isVar = false, variable.takeUnless { name.value in scope.locals }, localCount++, loopDepth = 0, isParameter = true)
+        scope.locals[name.value as String] = local
+        flow.declare(local, isAssigned = true)
+    }
+
+    /** 関数の結果になる式。ほかの式と違い、型は [Type.UNIT] でもよい */
+    private fun result(syntax: ExpressionSyntax, expected: Type?): Expression? {
+        val value = blockValue(syntax, if (expected == null) Expectation.None else Expectation.Of(expected)) ?: return null
+        return if (expected == null) value else assignable(syntax, value, expected)
+    }
 
     // ---- 文 ----
 
@@ -37,7 +69,31 @@ internal class BodyChecker(private val tree: SyntaxTree, private val file: Sourc
     }
 
     private fun statements(statements: List<StatementSyntax>): List<Statement> =
-        statements.mapIndexedNotNull { i, statement -> statement(statement, previous = statements.getOrNull(i - 1)) }
+        statements.mapIndexedNotNull { i, statement ->
+            val next = statements.getOrNull(i + 1)
+            if (next is ExpressionSyntax && isSplitReturn(statement, next) && hasNoEffect(next)) splitReturn = statement.node
+            if (next is ParenthesizedExpression && hasNoEffect(next)) splitCallee = splitCallee(statement, next)
+            statement(statement, previous = statements.getOrNull(i - 1))
+        }
+
+    /** 値を次の行に書いた `return`。値の側で報告するので、`return` では報告しない */
+    private var splitReturn: SyntaxNode? = null
+
+    /** `(` を次の行に書いた呼び出しの、関数の名前。`(` の側で報告するので、名前では報告しない */
+    private var splitCallee: Token? = null
+
+    /** [statement] が関数の名前で終わり、その次の行に [next] があれば、その名前 */
+    private fun splitCallee(statement: StatementSyntax, next: ParenthesizedExpression): Token? {
+        val name = lastToken(statement.node)
+        val isSplit = name.kind == IDENTIFIER && scope.find(name.value as String) == null && functions.named(name.value).isNotEmpty() &&
+            tree.source.lineAt(name.start) < tree.source.lineAt(next.node.start)
+        return if (isSplit) name else null
+    }
+
+    /** 値の要る `return` のすぐ次の行に、[next] があるか */
+    private fun isSplitReturn(statement: StatementSyntax?, next: ExpressionSyntax): Boolean =
+        statement is ReturnExpression && statement.value == null && function.returnType != null && function.returnType != Type.UNIT &&
+            tree.source.lineAt(statement.node.end - 1) < tree.source.lineAt(next.node.start)
 
     /** @return 誤りがあるか、実行するものがなければ null */
     private fun statement(statement: StatementSyntax, previous: StatementSyntax?): Statement? = when (statement) {
@@ -48,6 +104,8 @@ internal class BodyChecker(private val tree: SyntaxTree, private val file: Sourc
         is ExpressionSyntax -> expressionStatement(statement, previous)
         else -> {
             unsupported(statement.node, "This statement is")
+            val name = (statement as? FunctionDeclaration)?.name ?: (statement as? ClassDeclaration)?.name
+            if (name != null) scope.unknownNames += name.value as String
             null
         }
     }
@@ -138,6 +196,10 @@ internal class BodyChecker(private val tree: SyntaxTree, private val file: Sourc
 
     /** `=` で代入できるか */
     private fun canAssign(target: ExpressionSyntax, local: Local): Boolean {
+        if (local.isParameter) { // 6.4.1
+            report(target.node, "This is a parameter, and cannot be assigned; copy it to a 'var'")
+            return false
+        }
         if (local.isVar || isFlowUnknown || !flow.mayBeAssigned(local)) return true
         val has = if (flow.isAssigned(local)) "already has" else "may already have"
         report(target.node, "This variable is a 'val' that $has a value; to assign it again, declare it with 'var'")
@@ -168,10 +230,9 @@ internal class BodyChecker(private val tree: SyntaxTree, private val file: Sourc
         val name = expression.name.value as String
         scope.find(name)?.let { return it }
         // 対応していない宣言が表す名前かもしれない。その宣言は報告済み
-        val isDeclaredElsewhere = file.packageName != null || file.imports.isNotEmpty() || file.declarations.any {
-            it is PropertyDeclaration && it.name?.value == name || it is ClassDeclaration && it.name?.value == name
-        }
-        if (!isDeclaredElsewhere) report(expression.node, "The name '$name' cannot be found")
+        if (scope.isUnknown(name) || functions.isUnknown(name) || expression.name.start == splitCallee?.start) return null
+        val isFunction = functions.named(name).isNotEmpty()
+        report(expression.node, if (isFunction) "'$name' is a function, not a variable; to call it, write '$name(...)'" else "The name '$name' cannot be found")
         return null
     }
 
@@ -246,6 +307,33 @@ internal class BodyChecker(private val tree: SyntaxTree, private val file: Sourc
         }
         flow = Flow.unreachable()
         return loop?.let { Expression.Jump(it.id, isBreak) }
+    }
+
+    /** 5.13 */
+    private fun returnExpression(syntax: ReturnExpression): Expression? {
+        val label = syntax.label
+        val value = syntax.value
+        val expected = function.returnType
+        val result = when {
+            label != null && label.value != function.name -> {
+                report(syntax.node, "'return' is not in a function or lambda with the label '${label.value}'")
+                value?.let(::checkWithoutType)
+                null
+            }
+            expected == null -> {
+                report(syntax.node, "'return' cannot be used in a function whose return type is inferred; write the return type")
+                value?.let(::checkWithoutType)
+                null
+            }
+            value != null -> result(value, expected)?.let { Expression.Return(it) }
+            expected == Type.UNIT -> Expression.Return(null)
+            else -> {
+                if (syntax.node !== splitReturn) report(syntax.node, "This 'return' needs a value of the type $expected")
+                null
+            }
+        }
+        flow = Flow.unreachable()
+        return result
     }
 
     // ---- if(5.11) ----
@@ -323,7 +411,7 @@ internal class BodyChecker(private val tree: SyntaxTree, private val file: Sourc
         val valueType = (if (last == null) Type.UNIT else value?.type).takeUnless { it == Type.UNIT && isFlowUnknown }
         // 始まりにも届かないブロックは、どれも Nothing とせずに、値の型を使う。その後の式も、ふつうに検査できる
         val type = if (!flow.isReachable && (isStartReachable || valueType == Type.UNIT)) Type.NOTHING else valueType
-        if (type == Type.UNIT && expectation is Expectation.Of) {
+        if (type == Type.UNIT && expectation is Expectation.Of && expectation.type != Type.UNIT) {
             report(block.statements.lastOrNull()?.node ?: block.node, "The type of this branch is Unit, but ${expectation.type} is expected")
             return@inScope Block(statements, scope.variables) to null
         }
@@ -334,7 +422,10 @@ internal class BodyChecker(private val tree: SyntaxTree, private val file: Sourc
     private fun blockValue(syntax: ExpressionSyntax, expectation: Expectation): Expression? = when (syntax) {
         is ParenthesizedExpression -> blockValue(syntax.expression!!, expectation)
         is IfExpression -> conditional(syntax, expectation)
-        is CallExpression -> call(syntax)
+        is CallExpression -> call(syntax)?.let {
+            // 値のない呼び出しは、valueBlock と result が調べる
+            if (expectation is Expectation.Of && it.type != Type.UNIT) assignable(syntax, it, expectation.type) else it
+        }
         else ->
             if (expectation == Expectation.Unknown) (operand(syntax, expectation) as? Operand.Typed)?.expression
             else expression(syntax, (expectation as? Expectation.Of)?.type)
@@ -344,6 +435,7 @@ internal class BodyChecker(private val tree: SyntaxTree, private val file: Sourc
 
     private fun expressionStatement(expression: ExpressionSyntax, previous: StatementSyntax?): Statement? {
         if (hasNoEffect(expression)) {
+            if (expression is NameExpression && expression.name.start == splitCallee?.start) return null
             report(expression.node, noEffectMessage(expression, previous))
             return null
         }
@@ -351,7 +443,7 @@ internal class BodyChecker(private val tree: SyntaxTree, private val file: Sourc
             is ParenthesizedExpression -> expressionStatement(expression.expression!!, previous = null)
             is CallExpression -> call(expression)?.let { Statement.Evaluate(it, expression.node.start) }
             is IfExpression -> conditional(expression, expectation = null)?.let { Statement.Evaluate(it, expression.node.start) }
-            is BreakExpression, is ContinueExpression -> (operand(expression) as? Operand.Typed)?.let { Statement.Evaluate(it.expression, expression.node.start) }
+            is BreakExpression, is ContinueExpression, is ReturnExpression -> (operand(expression) as? Operand.Typed)?.let { Statement.Evaluate(it.expression, expression.node.start) }
             is PrefixExpression -> increment(expression.node, expression.operand!!, expression.operator, isPrefix = true)?.let { update(it, expression) }
             is PostfixExpression ->
                 if (expression.operator.kind == QUESTION) unsupportedExpression(expression)
@@ -383,6 +475,10 @@ internal class BodyChecker(private val tree: SyntaxTree, private val file: Sourc
         if (expression is LambdaExpression && expression.label == null && expression.parameters == null) {
             return "Garlic has no block statement, and this lambda is never called; if you need a scope, use 'run { ... }'"
         }
+        if (isSplitReturn(previous, expression)) return "The value of this expression is not used; to return it, put it on the same line as 'return'"
+        if (previous != null && expression is ParenthesizedExpression) {
+            splitCallee(previous, expression)?.let { return "The value of this expression is not used; to call '${it.value}', put '(' on the same line as its name" }
+        }
         val sign = firstToken(expression.node)
         val isOnNextLine = previous != null && tree.source.lineAt(previous.node.end - 1) < tree.source.lineAt(sign.start)
         if (isOnNextLine && (sign.kind == PLUS || sign.kind == MINUS)) { // 1.9
@@ -396,23 +492,135 @@ internal class BodyChecker(private val tree: SyntaxTree, private val file: Sourc
         is SyntaxNode -> firstToken(first)
     }
 
+    private tailrec fun lastToken(node: SyntaxNode): Token = when (val last = node.children.last()) {
+        is Token -> last
+        is SyntaxNode -> lastToken(last)
+    }
+
+    // ---- 呼び出し(5.5) ----
+
     private fun call(call: CallExpression): Expression? {
-        val name = (call.callee as? NameExpression)?.name
-        if (name?.value != "println") { // 関数の解決がまだないので、存在しない関数とは区別できない
-            unsupported(call.node, "Calling anything other than 'println' is")
+        val name = (call.callee as? NameExpression)?.name?.value as String?
+        if (name == null) {
+            unsupported(call.node, "This call is")
             return null
         }
-        val argument = call.arguments.singleOrNull()
-        if (argument == null || argument.name != null || argument.isSpread || call.trailingLambda != null || call.typeArguments.isNotEmpty()) {
-            unsupported(call.node, "Calling 'println' with anything other than one argument is")
+        val local = scope.find(name)
+        // 型の分からない変数は、関数型かもしれない
+        if (scope.isUnknown(name) || functions.isUnknown(name) || local != null && local.variable == null) { // 報告済み
+            isFlowUnknown = true
             return null
         }
-        val value = expression(argument.expression!!) ?: return null
-        if (value.type == Type.NOTHING) {
-            unsupported(call.node, "Calling 'println' with an argument of the type Nothing is")
+        val candidates = functions.named(name)
+        val isPrintln = name == "println"
+        if (candidates.isEmpty() && !isPrintln) { // 標準ライブラリの関数かもしれない
+            report(call.node, "The function '$name' cannot be found; functions of the standard library other than 'println' are not yet supported")
+            isFlowUnknown = true
             return null
         }
-        return Expression.Println(value, call.node.start)
+
+        val arguments = call.arguments.map { it!! }
+        val matches = candidates.map { it to match(call, name, it.function.parameters, arguments) }
+        val single = matches.singleOrNull()
+        if (single != null && !isPrintln) { // 引数の型が決まっているので、引数の中の誤りを詳しく報告できる
+            val (candidate, match) = single
+            if (match is Match.Failure) {
+                report(match.at, match.message)
+                arguments.forEach { checkWithoutType(it.expression!!) }
+                return null
+            }
+            val indices = (match as Match.Success).indices
+            val values = arguments.zip(indices) { argument, index -> expression(argument.expression!!, candidate.function.parameters[index].type) }
+            return callOf(call, candidate, values, indices)
+        }
+
+        val matching = matches.mapNotNull { (candidate, match) -> (match as? Match.Success)?.let { candidate to it.indices } }
+        // 標準の println は、値を 1 つだけ受け取る
+        val fitsPrintln = isPrintln && arguments.size == 1 && arguments[0].name == null && !hasUnusualArguments(call, arguments)
+        if (matching.isEmpty() && !fitsPrintln) {
+            if (isPrintln) {
+                unsupported(call.node, "Calling 'println' with anything other than one argument is")
+            } else {
+                report(call.node, "None of the functions '$name' accepts these arguments")
+                arguments.forEach { checkWithoutType(it.expression!!) }
+            }
+            return null
+        }
+        val values = arguments.map { typed(it.expression!!, operand(it.expression!!), canBeBigInt = isPrintln) }
+        if (null in values) return null
+        val types = values.map { it!!.type }
+        // 型の間に変換も部分型もないので、当てはまる候補が 2 つ以上あれば、どちらも優先されない(5.5.4)
+        val applicable = matching.filter { (candidate, indices) ->
+            types.withIndex().all { (i, type) -> type == Type.NOTHING || type == candidate.function.parameters[indices[i]].type }
+        }
+        return when {
+            applicable.size == 1 -> callOf(call, applicable[0].first, values, applicable[0].second)
+            applicable.size > 1 -> {
+                report(call.node, "This call is ambiguous: more than one function '$name' accepts these arguments")
+                null
+            }
+            fitsPrintln && types[0] == Type.NOTHING -> {
+                unsupported(call.node, "Calling 'println' with an argument of the type Nothing is")
+                null
+            }
+            fitsPrintln -> Expression.Println(values[0]!!, call.node.start)
+            isPrintln -> {
+                unsupported(call.node, "Calling 'println' with anything other than one argument is")
+                null
+            }
+            else -> {
+                report(call.node, "None of the functions '$name' accepts arguments of the types ${types.joinToString()}")
+                null
+            }
+        }
+    }
+
+    /** @param values 誤りのあった引数は null */
+    private fun callOf(call: CallExpression, called: Functions.Declared, values: List<Expression?>, indices: List<Int>): Expression? {
+        val type = functions.returnType(called)
+        if (type == null) { // 報告済み。Nothing かもしれない
+            isFlowUnknown = true
+            return null
+        }
+        return if (null in values) null else Expression.Call(called.function, values.filterNotNull(), indices, type, call.node.start)
+    }
+
+    private fun hasUnusualArguments(call: CallExpression, arguments: List<ValueArgument>) =
+        call.trailingLambda != null || call.typeArguments.isNotEmpty() || arguments.any { it.isSpread }
+
+    /** 書いた引数を、関数の引数に割り当てた結果 */
+    private sealed interface Match {
+        /** @property indices 書いた引数のそれぞれに対する、関数の引数の番号 */
+        class Success(val indices: List<Int>) : Match
+        class Failure(val at: SyntaxElement, val message: String) : Match
+    }
+
+    /** 5.5.1。型は調べない */
+    private fun match(call: CallExpression, name: String, parameters: List<LocalVariable>, arguments: List<ValueArgument>): Match {
+        if (call.typeArguments.isNotEmpty()) return Match.Failure(call.node, "The function '$name' has no type parameters")
+        val indices = ArrayList<Int>()
+        val given = BooleanArray(parameters.size)
+        var isInOrder = true
+        for ((i, argument) in arguments.withIndex()) {
+            val argumentName = argument.name
+            if (argument.isSpread) return Match.Failure(argument.node, "'*' can be used only for a 'vararg' parameter")
+            val index = if (argumentName == null) i else parameters.indexOfFirst { it.name == argumentName.value }
+            when {
+                argumentName == null && !isInOrder ->
+                    return Match.Failure(argument.node, "This argument needs a name, because an argument before it is not at the position of its parameter")
+                argumentName == null && index >= parameters.size ->
+                    return Match.Failure(argument.node, "Too many arguments: the function '$name' has ${parameters.size} parameter${if (parameters.size == 1) "" else "s"}")
+                index < 0 -> return Match.Failure(argumentName!!, "The function '$name' has no parameter '${argumentName.value}'")
+                given[index] -> return Match.Failure(argument.node, "The parameter '${parameters[index].name}' already has an argument")
+            }
+            given[index] = true
+            indices += index
+            if (index != i) isInOrder = false
+        }
+        call.trailingLambda?.let { return Match.Failure(it.node, "The function '$name' has no parameter for a lambda") }
+        val missing = parameters.indices.filter { !given[it] }.map { "'${parameters[it].name}'" }
+        if (missing.isNotEmpty()) return Match.Failure(call.node, "This call has no argument for ${missing.joinToString()}")
+        return Match.Success(indices)
     }
 
     // ---- 式 ----
@@ -486,17 +694,23 @@ internal class BodyChecker(private val tree: SyntaxTree, private val file: Sourc
             else -> unsupportedExpression(syntax)
         }
         is BinaryExpression -> binary(syntax)
-        is IfExpression -> conditional(syntax, expectation)?.let {
-            if (it.type == Type.UNIT) {
-                unsupported(syntax.node, "Using an 'if' of the type Unit as a value is")
-                null
-            } else {
-                Operand.Typed(it)
-            }
-        }
+        is IfExpression -> conditional(syntax, expectation)?.let { value(syntax, it, expectation) }
+        is CallExpression -> call(syntax)?.let { value(syntax, it, expectation) }
+        is ReturnExpression -> returnExpression(syntax)?.let { Operand.Typed(it) }
         is BreakExpression -> jump(syntax, syntax.label, isBreak = true)?.let { Operand.Typed(it) }
         is ContinueExpression -> jump(syntax, syntax.label, isBreak = false)?.let { Operand.Typed(it) }
         else -> unsupportedExpression(syntax)
+    }
+
+    /** 値として使う [expression]。`Unit` の値には、まだ対応していない */
+    private fun value(syntax: ExpressionSyntax, expression: Expression, expectation: Expectation): Operand? {
+        if (expression.type != Type.UNIT) return Operand.Typed(expression)
+        when (expectation) {
+            is Expectation.Of -> assignable(syntax, expression, expectation.type)
+            Expectation.None -> unsupported(syntax.node, "Using a value of the type Unit is")
+            Expectation.Unknown -> {}
+        }
+        return null
     }
 
     private fun read(syntax: NameExpression): Operand? {
@@ -668,17 +882,10 @@ internal class BodyChecker(private val tree: SyntaxTree, private val file: Sourc
 
     /** 対応していない型なら、報告して null を返す */
     private fun type(type: TypeSyntax): Type? {
-        if (type is ParenthesizedType) return type(type.type!!)
-        val part = (type as? UserType)?.parts?.singleOrNull()?.takeIf { it.typeArguments.isEmpty() }
-        return when (part?.name?.value) {
-            "Int" -> Type.INT
-            "Boolean" -> Type.BOOLEAN
-            "String" -> Type.STRING
-            else -> {
-                unsupported(type.node, "This type is")
-                null
-            }
-        }
+        val result = builtInType(type)
+        if (result != null && result != Type.UNIT) return result
+        unsupported(type.node, "This type is")
+        return null
     }
 
     // ---- 報告 ----

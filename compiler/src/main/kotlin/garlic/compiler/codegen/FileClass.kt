@@ -1,6 +1,7 @@
 package garlic.compiler.codegen
 
-import garlic.compiler.check.MainFunction
+import garlic.compiler.check.CheckedFile
+import garlic.compiler.check.CheckedFunction
 import garlic.compiler.syntax.SourceText
 import java.io.File
 import java.lang.classfile.Annotation
@@ -22,9 +23,23 @@ internal class FileClass(private val source: SourceText) {
     val name: String = nameOf(fileName)
     private val self = ClassDesc.of(name)
 
-    /** @throws MethodTooLargeException メソッドが、クラスファイルの上限を超えるとき */
-    fun build(main: MainFunction): ByteArray = try {
-        write(main)
+    /** @throws MethodTooLargeException メソッドかクラスが、クラスファイルの上限を超えるとき */
+    fun build(file: CheckedFile): ByteArray = build(file.functions, hasMain = file.main != null)
+
+    /** [build] が失敗したときに、それだけで上限を超える関数を探す。どれも 1 つなら収まるときは、空 */
+    fun tooLarge(file: CheckedFile): List<CheckedFunction> = if (file.functions.size >= MAX_METHODS) emptyList() else file.functions.filter {
+        try {
+            build(listOf(it), hasMain = false)
+            false
+        } catch (_: MethodTooLargeException) {
+            true
+        }
+    }
+
+    private fun build(functions: List<CheckedFunction>, hasMain: Boolean): ByteArray = try {
+        // ClassFile API は、メソッドの数を調べずに、壊れたクラスファイルを作る
+        if (functions.size + (if (hasMain) 1 else 0) > MAX_METHODS) throw MethodTooLargeException()
+        write(functions, hasMain)
     } catch (e: IllegalArgumentException) {
         // 専用の例外がないので、メッセージで見分ける。ほかの原因なら、コンパイラの誤りとしてそのまま投げる
         val message = e.message.orEmpty()
@@ -33,14 +48,18 @@ internal class FileClass(private val source: SourceText) {
         throw MethodTooLargeException()
     }
 
-    private fun write(main: MainFunction): ByteArray = ClassFile.of().build(self) { builder ->
+    private fun write(functions: List<CheckedFunction>, hasMain: Boolean): ByteArray = ClassFile.of().build(self) { builder ->
         builder.withVersion(CLASS_FILE_VERSION, 0)
         builder.withFlags(ClassFile.ACC_PUBLIC or ClassFile.ACC_FINAL or ClassFile.ACC_SUPER)
         builder.with(SourceFileAttribute.of(fileName))
         builder.with(RuntimeVisibleAnnotationsAttribute.of(Annotation.of(NULL_MARKED))) // 8.4.8
-        builder.withMethodBody("main", MTD_void, PUBLIC_STATIC) { code ->
-            FunctionBody(source, code).write(main)
+        for (function in functions) {
+            val visibility = if (function.function.isPrivate) ClassFile.ACC_PRIVATE else ClassFile.ACC_PUBLIC // 8.4.2
+            builder.withMethodBody(function.function.name, descriptor(function.function, function.returnType), visibility or ClassFile.ACC_STATIC) { code ->
+                FunctionBody(source, self, code).write(function)
+            }
         }
+        if (!hasMain) return@build
         // プログラムの入口(10.1.3)。ソースにないメソッドなので、synthetic にする
         builder.withMethodBody("main", MethodTypeDesc.of(CD_void, CD_String.arrayType()), PUBLIC_STATIC or ClassFile.ACC_SYNTHETIC) { code ->
             code.invokestatic(self, "main", MTD_void)
@@ -52,6 +71,7 @@ internal class FileClass(private val source: SourceText) {
         /** JVM 21 以降で動く形(docs/PLAN.md の決定) */
         const val CLASS_FILE_VERSION = ClassFile.JAVA_21_VERSION
 
+        private const val MAX_METHODS = 65535
         private const val PUBLIC_STATIC = ClassFile.ACC_PUBLIC or ClassFile.ACC_STATIC
 
         private val NULL_MARKED = ClassDesc.of("org.jspecify.annotations.NullMarked")
