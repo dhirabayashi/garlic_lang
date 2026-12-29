@@ -2,6 +2,7 @@ package garlic.compiler
 
 import garlic.compiler.check.Checker
 import garlic.compiler.codegen.FileClass
+import garlic.compiler.codegen.MethodTooLargeException
 import garlic.compiler.syntax.Diagnostic
 import garlic.compiler.syntax.Parser
 import garlic.compiler.syntax.SourceText
@@ -26,9 +27,7 @@ object Compiler {
         val fileClass = FileClass(source)
         val bytes = try {
             fileClass.build(main)
-        } catch (e: IllegalArgumentException) {
-            // 専用の例外がないので、メッセージで見分ける。ほかの原因なら、コンパイラの誤りとしてそのまま投げる
-            if (e.message?.startsWith("Code length") != true) throw e
+        } catch (_: MethodTooLargeException) {
             return failure(listOf(Diagnostic(main.end, main.end + 1, "The function 'main' is too large for a class file; split it into smaller functions")))
         }
         return Result(emptyList(), mapOf(fileClass.name to bytes), fileClass.name)

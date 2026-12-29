@@ -5,7 +5,7 @@
 ## 現状
 
 - 言語仕様書は全 10 章の草案があり、事例集(`docs/spec/cases/`)もある。標準ライブラリの仕様はまだない
-- 実装はフェーズ 0 の途中(`docs/PLAN.md` 第 11 章)。コンパイラは `compiler/` にあり、今は事例集を読み込むテストの土台と、字句解析、構文解析(どちらも `garlic.compiler.syntax`)がある。型検査(`check`)とバイトコードの出力(`codegen`)は、`fun main() { ... }` の中でリテラルを `println` するだけの最小のものがあり、`garlic run`(`cli`)で実行できる
+- 実装はフェーズ 1 の途中(`docs/PLAN.md` 第 11 章)。コンパイラは `compiler/` にあり、字句解析と構文解析(どちらも `garlic.compiler.syntax`)は仕様書の文法全体を読める。型検査(`check`)とバイトコードの出力(`codegen`)は、`fun main() { ... }` の中の、`Int` と `String` のローカル変数、`Int` の四則演算、代入、`println` だけに対応し、`garlic run`(`cli`)で実行できる
 - コンパイラは Kotlin(JDK 25)で書き、ビルドは Gradle(`./gradlew build`、テストは `./gradlew test`)。`./gradlew installDist` で `compiler/build/install/garlic/bin/garlic` ができる(実行にも JDK 25 が要る)
 - ライセンスは Apache-2.0
 
