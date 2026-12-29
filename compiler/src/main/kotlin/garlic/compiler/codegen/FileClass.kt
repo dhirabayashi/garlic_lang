@@ -13,7 +13,7 @@ import java.lang.constant.ConstantDescs.CD_void
 import java.lang.constant.ConstantDescs.MTD_void
 import java.lang.constant.MethodTypeDesc
 
-/** コードが 65535 バイトを超えるか、ローカル変数が多すぎる */
+/** コードが 65535 バイトを超えるか、ローカル変数か定数が多すぎる */
 internal class MethodTooLargeException : RuntimeException()
 
 /** ファイルクラス(仕様書 8.4.1)のバイトコードを作る。 */
@@ -27,7 +27,9 @@ internal class FileClass(private val source: SourceText) {
         write(main)
     } catch (e: IllegalArgumentException) {
         // 専用の例外がないので、メッセージで見分ける。ほかの原因なら、コンパイラの誤りとしてそのまま投げる
-        if (e.message?.startsWith("Code length") != true) throw e
+        val message = e.message.orEmpty()
+        val isTooLarge = message.startsWith("Code length") || message.startsWith("Constant pool is too large") || "is not a valid index" in message
+        if (!isTooLarge) throw e
         throw MethodTooLargeException()
     }
 

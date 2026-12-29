@@ -1,6 +1,7 @@
 package garlic.compiler.check
 
 import garlic.compiler.syntax.*
+import garlic.compiler.syntax.Block as SyntaxBlock
 import garlic.compiler.syntax.TokenKind.*
 import java.math.BigInteger
 
@@ -10,25 +11,40 @@ import java.math.BigInteger
  * 式の検査は、誤りがあれば報告して null を返す。null を受け取った側は、同じ誤りから生まれるエラーを重ねて出さない。
  */
 internal class BodyChecker(private val tree: SyntaxTree, private val file: SourceFile, private val diagnostics: MutableList<Diagnostic>) {
-    /** @property variable 型が分からなければ null */
-    private class Local(val isVar: Boolean, val variable: LocalVariable?, var isAssigned: Boolean)
+    private var scope = Scope(parent = null)
+    private var localCount = 0
 
-    private val locals = mutableMapOf<String, Local>()
+    /** 外側から順に並ぶ */
+    private val loops = ArrayList<OpenLoop>()
 
-    /** 対応していない文や式があったか。その中で代入や `return` をしたかもしれないので、後は代入の有無を判定しない */
-    private var assignmentsAreUnknown = false
+    /** 検査している地点に、どの経路で届くか。検査は、実行と同じ順に進む */
+    private var flow = Flow()
 
-    fun check(body: Block): List<Statement> {
-        val statements = body.statements
-        return statements.mapIndexedNotNull { i, statement -> statement(statement, previous = statements.getOrNull(i - 1)) }
-    }
+    /** 対応していない文や式があったか。その中で代入やジャンプをしたかもしれないので、後は代入の有無も、届くかどうかも判定しない */
+    private var isFlowUnknown = false
+
+    fun check(body: SyntaxBlock): Block = block(body)
 
     // ---- 文 ----
+
+    /** 値を使わないブロック */
+    private fun block(block: SyntaxBlock): Block = inScope { Block(statements(block.statements), scope.variables) }
+
+    private inline fun <T> inScope(check: () -> T): T {
+        val outer = scope
+        scope = Scope(outer)
+        return check().also { scope = outer }
+    }
+
+    private fun statements(statements: List<StatementSyntax>): List<Statement> =
+        statements.mapIndexedNotNull { i, statement -> statement(statement, previous = statements.getOrNull(i - 1)) }
 
     /** @return 誤りがあるか、実行するものがなければ null */
     private fun statement(statement: StatementSyntax, previous: StatementSyntax?): Statement? = when (statement) {
         is VariableDeclaration -> variableDeclaration(statement)
         is Assignment -> assignment(statement)
+        is WhileLoop -> whileLoop(statement)
+        is DoWhileLoop -> doWhileLoop(statement)
         is ExpressionSyntax -> expressionStatement(statement, previous)
         else -> {
             unsupported(statement.node, "This statement is")
@@ -41,7 +57,7 @@ internal class BodyChecker(private val tree: SyntaxTree, private val file: Sourc
         if (name == null || declaration.modifiers.node != null) {
             unsupported(declaration.node, "This declaration is")
             val names = if (name != null) listOf(name) else declaration.destructuring.orEmpty().mapNotNull { it?.name }
-            for (each in names) locals[each.value as String] = Local(declaration.isVar, null, isAssigned = true)
+            for (each in names) declare(each, declaration.isVar, variable = null, isAssigned = true)
             return null
         }
         val declaredType = declaration.type?.let(::type)
@@ -53,15 +69,26 @@ internal class BodyChecker(private val tree: SyntaxTree, private val file: Sourc
         }
 
         // 初期化子の中では、この変数はまだ見えない(6.2.2)
-        if (name.value in locals) {
+        if (name.value in scope.locals) {
             report(name, "The variable '${name.value}' is already declared in this block")
             // どちらの宣言のつもりか分からないので、後の使い方は調べない
-            locals[name.value as String] = Local(isVar = true, variable = null, isAssigned = true)
+            declare(name, isVar = true, variable = null, isAssigned = true)
             return null
         }
         val variable = (declaredType ?: value?.type)?.let { LocalVariable(name.value as String, it) }
-        locals[name.value as String] = Local(declaration.isVar, variable, isAssigned = initializer != null)
+        if (declaration.type == null && initializer == null) { // 報告済みなので、後の使い方は調べない
+            declare(name, isVar = true, variable = null, isAssigned = true)
+            return null
+        }
+        declare(name, declaration.isVar, variable, isAssigned = initializer != null)
         return if (variable != null && value != null) Statement.Assign(variable, value, declaration.node.start) else null
+    }
+
+    private fun declare(name: Token, isVar: Boolean, variable: LocalVariable?, isAssigned: Boolean) {
+        val local = Local(isVar, variable, localCount++, loops.size)
+        scope.locals[name.value as String] = local
+        if (variable != null) scope.variables += variable
+        flow.declare(local, isAssigned)
     }
 
     private fun assignment(assignment: Assignment): Statement? {
@@ -74,8 +101,12 @@ internal class BodyChecker(private val tree: SyntaxTree, private val file: Sourc
             } else {
                 expression(assignment.value!!, local.variable.type)
             }
-            if (local == null || !canAssign(assignment.target!!, local)) return null
-            local.isAssigned = true
+            if (local == null) return null
+            if (!canAssign(assignment.target!!, local)) {
+                flow.assign(local) // どの経路でも、もう代入済み
+                return null
+            }
+            assign(assignment.target!!, local)
             return if (local.variable != null && value != null) Statement.Assign(local.variable, value, assignment.node.start) else null
         }
 
@@ -107,34 +138,206 @@ internal class BodyChecker(private val tree: SyntaxTree, private val file: Sourc
 
     /** `=` で代入できるか */
     private fun canAssign(target: ExpressionSyntax, local: Local): Boolean {
-        if (local.isVar || !local.isAssigned || assignmentsAreUnknown) return true
-        report(target.node, "This variable is a 'val' that already has a value; to assign it again, declare it with 'var'")
+        if (local.isVar || isFlowUnknown || !flow.mayBeAssigned(local)) return true
+        val has = if (flow.isAssigned(local)) "already has" else "may already have"
+        report(target.node, "This variable is a 'val' that $has a value; to assign it again, declare it with 'var'")
         return false
+    }
+
+    private fun assign(target: ExpressionSyntax, local: Local) {
+        if (!local.isVar && flow.isReachable && local.loopDepth < loops.size) loops.last().assignments += local to target
+        flow.assign(local)
     }
 
     /** 複合代入や `++` のように、読んでから代入できるか */
     private fun canUpdate(target: ExpressionSyntax, local: Local): Boolean {
         val canUpdate = canRead(target, local) && canAssign(target, local)
-        local.isAssigned = true // 誤りがあっても、代入のつもりだったとみなす
+        flow.assign(local) // 誤りがあっても、代入のつもりだったとみなす
         return canUpdate
     }
 
     private fun canRead(at: ExpressionSyntax, local: Local): Boolean { // 6.2.3
-        if (local.isAssigned || assignmentsAreUnknown) return true
-        report(at.node, "This variable has not been assigned a value yet")
+        if (isFlowUnknown || flow.isAssigned(local)) return true
+        val hasNot = if (flow.mayBeAssigned(local) || local.loopDepth < loops.size) "may not have" else "has not"
+        report(at.node, "This variable $hasNot been assigned a value yet")
         return false
     }
 
     /** 見つからなければ、報告して null を返す */
     private fun lookUp(expression: NameExpression): Local? {
         val name = expression.name.value as String
-        locals[name]?.let { return it }
+        scope.find(name)?.let { return it }
         // 対応していない宣言が表す名前かもしれない。その宣言は報告済み
         val isDeclaredElsewhere = file.packageName != null || file.imports.isNotEmpty() || file.declarations.any {
             it is PropertyDeclaration && it.name?.value == name || it is ClassDeclaration && it.name?.value == name
         }
         if (!isDeclaredElsewhere) report(expression.node, "The name '$name' cannot be found")
         return null
+    }
+
+    // ---- ループ(6.5) ----
+
+    private fun whileLoop(syntax: WhileLoop): Statement? = loop(syntax.label) { loop ->
+        val condition = expression(syntax.condition!!, Type.BOOLEAN)
+        val afterCondition = flow.copy()
+        val body = loopBody(loop) { block(syntax.body!!) }
+        endOfIteration(loop)
+        // 条件が false になるのは、最初の回か、本体を実行した後
+        val end = if (isTrue(syntax.condition!!)) Flow.unreachable() else afterCondition.merge(flow)
+        flow = end.merge(loop.breaks)
+        condition?.let { Statement.Loop(loop.id, isDoWhile = false, it, syntax.condition!!.node.start, body, syntax.node.start) }
+    }
+
+    private fun doWhileLoop(syntax: DoWhileLoop): Statement? = loop(syntax.label) { loop ->
+        inScope { // 本体で宣言した変数は、条件でも使える(6.2.2)
+            val body = loopBody(loop) { Block(statements(syntax.body!!.statements), scope.variables) }
+            val condition = expression(syntax.condition!!, Type.BOOLEAN)
+            endOfIteration(loop)
+            val end = if (isTrue(syntax.condition!!)) Flow.unreachable() else flow
+            flow = end.merge(loop.breaks)
+            condition?.let { Statement.Loop(loop.id, isDoWhile = true, it, syntax.condition!!.node.start, body, syntax.node.start) }
+        }
+    }
+
+    private inline fun loop(label: Token?, check: (OpenLoop) -> Statement?): Statement? {
+        val loop = OpenLoop(label?.value as String?)
+        loops += loop
+        return check(loop).also { loops.removeLast() }
+    }
+
+    /** 終わった時点の [flow] は、本体の終わりと `continue` が合流した地点になる */
+    private inline fun loopBody(loop: OpenLoop, check: () -> Block): Block {
+        loop.isInBody = true
+        val body = check()
+        loop.isInBody = false
+        flow = flow.merge(loop.continues)
+        return body
+    }
+
+    /** [flow] が、次の回の始まりに続く地点であるときに呼ぶ。前の回に代入したかもしれない `val` への代入を、誤りにする */
+    private fun endOfIteration(loop: OpenLoop) {
+        for ((local, target) in loop.assignments) {
+            if (flow.mayBeAssigned(local)) {
+                if (isFlowUnknown) continue
+                report(target.node, "This variable is a 'val' that may already have a value from an earlier iteration of the loop; to assign it again, declare it with 'var'")
+            } else if (local.loopDepth < loops.size - 1) {
+                loops[loops.size - 2].assignments += local to target
+            }
+        }
+    }
+
+    /** リテラルの `true` か(6.1.2 の規則 3) */
+    private fun isTrue(condition: ExpressionSyntax): Boolean = when (condition) {
+        is ParenthesizedExpression -> isTrue(condition.expression!!)
+        is LiteralExpression -> condition.literal.kind == TRUE
+        else -> false
+    }
+
+    /** `break` か `continue`(6.5.3) */
+    private fun jump(at: ExpressionSyntax, label: Token?, isBreak: Boolean): Expression? {
+        val loop = loops.lastOrNull { it.isInBody && (label == null || it.label == label.value) }
+        if (loop == null) {
+            val word = if (isBreak) "break" else "continue"
+            report(at.node, if (label == null) "'$word' is not in the body of a loop" else "'$word' is not in the body of a loop with the label '${label.value}'")
+        } else if (isBreak) {
+            loop.breaks = loop.breaks.merge(flow)
+        } else {
+            loop.continues = loop.continues.merge(flow)
+        }
+        flow = Flow.unreachable()
+        return loop?.let { Expression.Jump(it.id, isBreak) }
+    }
+
+    // ---- if(5.11) ----
+
+    /**
+     * `else if` の連鎖は、いくらでも長くなるので、再帰しない。
+     *
+     * @param expectation 値を使わなければ null。そのときの型は [Type.UNIT] になる
+     */
+    private fun conditional(syntax: IfExpression, expectation: Expectation?): Expression.If? {
+        val outer = scope
+        val variables = mutableListOf<LocalVariable>()
+        val branches = mutableListOf<Expression.If.Branch?>()
+        val types = mutableListOf<Type?>()
+        var end = Flow.unreachable()
+        // else がなければ、それだけを報告する。分岐の値の型は調べない
+        val lacksElse = generateSequence(syntax) { it.elseIf }.last().elseBlock == null
+        val branchExpectation = if (expectation != null && lacksElse) Expectation.Unknown else expectation
+
+        fun body(block: SyntaxBlock): Block {
+            val (body, type) = if (branchExpectation == null) block(block) to Type.UNIT else valueBlock(block, branchExpectation)
+            types += type
+            end = end.merge(flow)
+            return body
+        }
+
+        var link = syntax
+        while (true) {
+            var initializer: Statement? = null
+            link.initializer?.let {
+                scope = Scope(scope, variables) // すべての分岐で使える(6.2.2)
+                if (it.name != null && it.initializer == null) { // 6.2.1 の規則 3
+                    report(it.node, "A variable declared in an 'if' needs an initializer")
+                    declare(it.name!!, isVar = true, variable = null, isAssigned = true)
+                } else {
+                    initializer = variableDeclaration(it)
+                }
+            }
+            val condition = expression(link.condition!!, Type.BOOLEAN)
+            val otherwise = flow.copy()
+            val body = body(link.thenBlock!!)
+            branches += condition?.let { Expression.If.Branch(initializer, it, link.condition!!.node.start, body) }
+            flow = otherwise
+            link = link.elseIf ?: break
+        }
+        val otherwise = link.elseBlock?.let(::body)
+        flow = if (otherwise == null) end.merge(flow) else end
+        scope = outer
+
+        if (expectation != null && lacksElse) {
+            report(link.node, "An 'if' whose value is used needs an 'else' branch")
+            return null
+        }
+        if (null in branches || null in types) return null
+        val distinct = types.filterNotNull().distinct() - Type.NOTHING
+        val type = when {
+            expectation == null -> Type.UNIT
+            distinct.isEmpty() -> Type.NOTHING
+            expectation == Expectation.Unknown -> return null
+            distinct.size == 1 -> distinct.single()
+            else -> { // 3.13
+                unsupported(syntax.node, "An 'if' with branches of the types ${distinct.joinToString(" and ")} is")
+                return null
+            }
+        }
+        return Expression.If(branches.filterNotNull(), otherwise, variables, type)
+    }
+
+    /** 値を使うブロック(5.1.2)と、その型。誤りがあるか、[expectation] から型が決まらなければ、型は null */
+    private fun valueBlock(block: SyntaxBlock, expectation: Expectation): Pair<Block, Type?> = inScope {
+        val isStartReachable = flow.isReachable
+        val last = block.statements.lastOrNull() as? ExpressionSyntax
+        val statements = statements(if (last == null) block.statements else block.statements.dropLast(1))
+        val value = last?.let { blockValue(it, expectation) }
+        val valueType = (if (last == null) Type.UNIT else value?.type).takeUnless { it == Type.UNIT && isFlowUnknown }
+        // 始まりにも届かないブロックは、どれも Nothing とせずに、値の型を使う。その後の式も、ふつうに検査できる
+        val type = if (!flow.isReachable && (isStartReachable || valueType == Type.UNIT)) Type.NOTHING else valueType
+        if (type == Type.UNIT && expectation is Expectation.Of) {
+            report(block.statements.lastOrNull()?.node ?: block.node, "The type of this branch is Unit, but ${expectation.type} is expected")
+            return@inScope Block(statements, scope.variables) to null
+        }
+        Block(statements, scope.variables, value, last?.node?.start ?: 0) to type
+    }
+
+    /** ブロックの最後の式。[operand] と違い、型は [Type.UNIT] でもよい */
+    private fun blockValue(syntax: ExpressionSyntax, expectation: Expectation): Expression? = when (syntax) {
+        is ParenthesizedExpression -> blockValue(syntax.expression!!, expectation)
+        is IfExpression -> conditional(syntax, expectation)
+        is CallExpression -> call(syntax)
+        else ->
+            if (expectation == Expectation.Unknown) (operand(syntax, expectation) as? Operand.Typed)?.expression
+            else expression(syntax, (expectation as? Expectation.Of)?.type)
     }
 
     // ---- 式の文(6.3.1) ----
@@ -146,7 +349,9 @@ internal class BodyChecker(private val tree: SyntaxTree, private val file: Sourc
         }
         return when (expression) {
             is ParenthesizedExpression -> expressionStatement(expression.expression!!, previous = null)
-            is CallExpression -> call(expression)
+            is CallExpression -> call(expression)?.let { Statement.Evaluate(it, expression.node.start) }
+            is IfExpression -> conditional(expression, expectation = null)?.let { Statement.Evaluate(it, expression.node.start) }
+            is BreakExpression, is ContinueExpression -> (operand(expression) as? Operand.Typed)?.let { Statement.Evaluate(it.expression, expression.node.start) }
             is PrefixExpression -> increment(expression.node, expression.operand!!, expression.operator, isPrefix = true)?.let { update(it, expression) }
             is PostfixExpression ->
                 if (expression.operator.kind == QUESTION) unsupportedExpression(expression)
@@ -191,7 +396,7 @@ internal class BodyChecker(private val tree: SyntaxTree, private val file: Sourc
         is SyntaxNode -> firstToken(first)
     }
 
-    private fun call(call: CallExpression): Statement? {
+    private fun call(call: CallExpression): Expression? {
         val name = (call.callee as? NameExpression)?.name
         if (name?.value != "println") { // 関数の解決がまだないので、存在しない関数とは区別できない
             unsupported(call.node, "Calling anything other than 'println' is")
@@ -202,7 +407,12 @@ internal class BodyChecker(private val tree: SyntaxTree, private val file: Sourc
             unsupported(call.node, "Calling 'println' with anything other than one argument is")
             return null
         }
-        return expression(argument.expression!!)?.let { Statement.Println(it, call.node.start) }
+        val value = expression(argument.expression!!) ?: return null
+        if (value.type == Type.NOTHING) {
+            unsupported(call.node, "Calling 'println' with an argument of the type Nothing is")
+            return null
+        }
+        return Expression.Println(value, call.node.start)
     }
 
     // ---- 式 ----
@@ -213,17 +423,31 @@ internal class BodyChecker(private val tree: SyntaxTree, private val file: Sourc
         class Typed(val expression: Expression) : Operand
     }
 
+    /** 期待される型(5.1.3) */
+    private sealed interface Expectation {
+        data object None : Expectation
+        class Of(val type: Type) : Expectation
+
+        /** 誤りなどのために、期待される型が分からない */
+        data object Unknown : Expectation
+    }
+
     /** @param expected 期待される型。なければ null */
     private fun expression(syntax: ExpressionSyntax, expected: Type? = null): Expression? {
-        val expression = typed(syntax, operand(syntax), canBeBigInt = expected == null) ?: return null
-        if (expected == null || expression.type == expected) return expression
+        val operand = operand(syntax, if (expected == null) Expectation.None else Expectation.Of(expected))
+        val expression = typed(syntax, operand, canBeBigInt = expected == null) ?: return null
+        return if (expected == null) expression else assignable(syntax, expression, expected)
+    }
+
+    private fun assignable(syntax: ExpressionSyntax, expression: Expression, expected: Type): Expression? {
+        if (expression.type == expected || expression.type == Type.NOTHING) return expression
         report(syntax.node, "The type of this expression is ${expression.type}, but $expected is expected")
         return null
     }
 
     /** 期待される型が分からない式の中の誤りを探す。式全体が整数リテラル式なら、収まるかは分からないので調べない */
     private fun checkWithoutType(syntax: ExpressionSyntax) {
-        operand(syntax)
+        operand(syntax, Expectation.Unknown)
     }
 
     /** これより大きな整数リテラル式の一部ではない [operand] の型を決める(4.2.2) */
@@ -240,10 +464,14 @@ internal class BodyChecker(private val tree: SyntaxTree, private val file: Sourc
             }
     }
 
-    private fun operand(syntax: ExpressionSyntax): Operand? = when (syntax) {
-        is ParenthesizedExpression -> operand(syntax.expression!!)
+    private fun operand(syntax: ExpressionSyntax, expectation: Expectation = Expectation.None): Operand? = when (syntax) {
+        is ParenthesizedExpression -> operand(syntax.expression!!, expectation)
         is LiteralExpression ->
-            if (syntax.literal.kind == INT_LITERAL) Operand.IntegerLiteral(syntax.literal.value as BigInteger) else unsupportedExpression(syntax)
+            when (syntax.literal.kind) {
+                INT_LITERAL -> Operand.IntegerLiteral(syntax.literal.value as BigInteger)
+                TRUE, FALSE -> Operand.Typed(Expression.Bool(syntax.literal.kind == TRUE))
+                else -> unsupportedExpression(syntax)
+            }
         is StringLiteral ->
             if (syntax.parts.all { it is StringLiteral.Text }) {
                 Operand.Typed(Expression.Text(syntax.parts.joinToString("") { (it as StringLiteral.Text).value!! }))
@@ -258,24 +486,34 @@ internal class BodyChecker(private val tree: SyntaxTree, private val file: Sourc
             else -> unsupportedExpression(syntax)
         }
         is BinaryExpression -> binary(syntax)
+        is IfExpression -> conditional(syntax, expectation)?.let {
+            if (it.type == Type.UNIT) {
+                unsupported(syntax.node, "Using an 'if' of the type Unit as a value is")
+                null
+            } else {
+                Operand.Typed(it)
+            }
+        }
+        is BreakExpression -> jump(syntax, syntax.label, isBreak = true)?.let { Operand.Typed(it) }
+        is ContinueExpression -> jump(syntax, syntax.label, isBreak = false)?.let { Operand.Typed(it) }
         else -> unsupportedExpression(syntax)
     }
 
     private fun read(syntax: NameExpression): Operand? {
-        if (syntax.name.value == "Unit" && "Unit" !in locals) return unsupportedExpression(syntax)
+        if (syntax.name.value == "Unit" && scope.find("Unit") == null) return unsupportedExpression(syntax)
         val local = lookUp(syntax) ?: return null
         if (!canRead(syntax, local)) return null
         return local.variable?.let { Operand.Typed(Expression.Read(it)) }
     }
 
-    /** `- - - a` の入れ子は、いくらでも深くなるので、再帰せずに内側から順に計算する */
+    /** `- - - a` や `! ! a` の入れ子は、いくらでも深くなるので、再帰せずに内側から順に計算する */
     private fun prefix(syntax: PrefixExpression): Operand? {
         when (syntax.operator.kind) {
             PLUS_PLUS, MINUS_MINUS -> return increment(syntax.node, syntax.operand!!, syntax.operator, isPrefix = true)?.let { Operand.Typed(it) }
-            PLUS, MINUS -> {}
+            PLUS, MINUS, NOT -> {}
             else -> return unsupportedExpression(syntax)
         }
-        val chain = generateSequence(syntax) { (it.operand as? PrefixExpression)?.takeIf { inner -> inner.operator.kind == PLUS || inner.operator.kind == MINUS } }.toList()
+        val chain = generateSequence(syntax) { (it.operand as? PrefixExpression)?.takeIf { inner -> inner.operator.kind == PLUS || inner.operator.kind == MINUS || inner.operator.kind == NOT } }.toList()
         var operand = operand(chain.last().operand!!)
         for (expression in chain.asReversed()) operand = sign(expression, operand ?: return null)
         return operand
@@ -283,11 +521,17 @@ internal class BodyChecker(private val tree: SyntaxTree, private val file: Sourc
 
     private fun sign(syntax: PrefixExpression, operand: Operand): Operand? {
         val operator = syntax.operator
+        if (operator.kind == NOT) { // 5.7.5
+            val value = typed(syntax.operand!!, operand) ?: return null
+            if (value.type == Type.BOOLEAN) return Operand.Typed(Expression.Not(value))
+            cannotApply(syntax.node, operator, value.type)
+            return null
+        }
         return when (operand) {
             is Operand.IntegerLiteral -> if (operator.kind == MINUS) Operand.IntegerLiteral(operand.value.negate()) else operand
             is Operand.Typed -> when {
                 operand.expression.type != Type.INT -> {
-                    report(syntax.node, "The operator '${operator.kind.text}' cannot be applied to ${operand.expression.type}")
+                    cannotApply(syntax.node, operator, operand.expression.type)
                     null
                 }
                 operator.kind == MINUS -> Operand.Typed(Expression.Negate(operand.expression, operator.start))
@@ -298,21 +542,54 @@ internal class BodyChecker(private val tree: SyntaxTree, private val file: Sourc
 
     /** `a + b + c` の左への入れ子は、いくらでも深くなるので、再帰せずに内側から順に計算する */
     private fun binary(syntax: BinaryExpression): Operand? {
-        if (arithmeticOperator(syntax.operator!!.kind) == null) return unsupportedExpression(syntax)
-        val chain = generateSequence(syntax) { (it.left as? BinaryExpression)?.takeIf { left -> arithmeticOperator(left.operator!!.kind) != null } }.toList()
-        var left = operand(chain.last().left!!)
-        for (expression in chain.asReversed()) {
-            val operator = arithmeticOperator(expression.operator!!.kind)!!
-            val right = operand(expression.right!!)
-            left = if (left is Operand.IntegerLiteral && right is Operand.IntegerLiteral) {
-                literalArithmetic(expression, operator, left.value, right.value)
-            } else {
-                // 右の型が分からなければ、左の整数リテラルが収まるかも分からない
-                val typedLeft = if (right == null) null else typed(expression.left!!, left)?.let { Operand.Typed(it) }
-                arithmetic(expression.node, operator, expression.operator!!, typedLeft, right, expression.right!!)?.let { Operand.Typed(it) }
-            }
-        }
+        if (!isSupported(syntax.operator!!.kind)) return unsupportedExpression(syntax)
+        val chain = generateSequence(syntax) { (it.left as? BinaryExpression)?.takeIf { left -> isSupported(left.operator!!.kind) } }.toList()
+        val innermost = chain.last()
+        var left = operand(innermost.left!!, if (isLogical(innermost.operator!!.kind)) Expectation.Of(Type.BOOLEAN) else Expectation.None)
+        for (expression in chain.asReversed()) left = binary(expression, left)
         return left
+    }
+
+    /** @param left 検査済みの左の値 */
+    private fun binary(syntax: BinaryExpression, left: Operand?): Operand? {
+        val operatorToken = syntax.operator!!
+        if (isLogical(operatorToken.kind)) return logical(syntax, left)?.let { Operand.Typed(it) }
+        val operator = arithmeticOperator(operatorToken.kind)
+        val right = operand(syntax.right!!)
+        if (operator != null && left is Operand.IntegerLiteral && right is Operand.IntegerLiteral) {
+            return literalArithmetic(syntax, operator, left.value, right.value)
+        }
+        // 右の型が分からなければ、左の整数リテラルが収まるかも分からない
+        val typedLeft = if (right == null) null else typed(syntax.left!!, left)?.let { Operand.Typed(it) }
+        val result = if (operator != null) arithmetic(syntax.node, operator, operatorToken, typedLeft, right, syntax.right!!) else comparison(syntax, typedLeft, right)
+        return result?.let { Operand.Typed(it) }
+    }
+
+    /** 5.7.5。右は、評価しない経路もある */
+    private fun logical(syntax: BinaryExpression, left: Operand?): Expression? {
+        val a = typed(syntax.left!!, left)?.let { assignable(syntax.left!!, it, Type.BOOLEAN) }
+        val withoutRight = flow.copy()
+        val b = expression(syntax.right!!, Type.BOOLEAN)
+        flow = withoutRight.merge(flow)
+        return if (a == null || b == null) null else Expression.Logical(syntax.operator!!.kind == AND_AND, a, b)
+    }
+
+    /** 4.6 と 5.8.1。引数の意味は [arithmetic] と同じ */
+    private fun comparison(syntax: BinaryExpression, left: Operand.Typed?, right: Operand?): Expression? {
+        if (left == null || right == null) return null
+        val a = left.expression
+        val b = typed(syntax.right!!, right) ?: return null
+        val operatorToken = syntax.operator!!
+        val operator = comparisonOperator(operatorToken.kind)!!
+        if (a.type != b.type || a.type == Type.NOTHING) {
+            cannotApply(syntax.node, operatorToken, a.type, b.type)
+            return null
+        }
+        if (!operator.isEquality && a.type != Type.INT) { // Comparable の compareTo(5.7.1)
+            unsupported(syntax.node, "Comparing values of the type ${a.type} with '${operatorToken.kind.text}' is")
+            return null
+        }
+        return Expression.Compare(operator, a, b, operatorToken.start)
     }
 
     /** 整数リテラル式の値を、桁の制限なしで計算する(4.2.1) */
@@ -344,7 +621,7 @@ internal class BodyChecker(private val tree: SyntaxTree, private val file: Sourc
         }
         val b = typed(rightSyntax, right) ?: return null
         if (a.type != Type.INT || b.type != Type.INT) {
-            report(at, "The operator '${operatorToken.kind.text}' cannot be applied to ${a.type} and ${b.type}")
+            cannotApply(at, operatorToken, a.type, b.type)
             return null
         }
         return Expression.Arithmetic(operator, a, b, operatorToken.start)
@@ -355,7 +632,7 @@ internal class BodyChecker(private val tree: SyntaxTree, private val file: Sourc
         if (!canUpdate(operand, local)) return null
         val variable = local.variable ?: return null
         if (variable.type != Type.INT) {
-            report(at, "The operator '${operatorToken.kind.text}' cannot be applied to ${variable.type}")
+            cannotApply(at, operatorToken, variable.type)
             return null
         }
         val operator = if (operatorToken.kind == PLUS_PLUS) ArithmeticOperator.PLUS else ArithmeticOperator.MINUS
@@ -372,6 +649,21 @@ internal class BodyChecker(private val tree: SyntaxTree, private val file: Sourc
         else -> null
     }
 
+    /** 対応していない演算子なら null */
+    private fun comparisonOperator(kind: TokenKind): ComparisonOperator? = when (kind) {
+        EQUAL -> ComparisonOperator.EQUAL
+        NOT_EQUAL -> ComparisonOperator.NOT_EQUAL
+        LESS -> ComparisonOperator.LESS
+        LESS_EQUAL -> ComparisonOperator.LESS_EQUAL
+        GREATER -> ComparisonOperator.GREATER
+        GREATER_EQUAL -> ComparisonOperator.GREATER_EQUAL
+        else -> null
+    }
+
+    private fun isLogical(kind: TokenKind) = kind == AND_AND || kind == OR_OR
+
+    private fun isSupported(kind: TokenKind) = isLogical(kind) || arithmeticOperator(kind) != null || comparisonOperator(kind) != null
+
     // ---- 型 ----
 
     /** 対応していない型なら、報告して null を返す */
@@ -380,6 +672,7 @@ internal class BodyChecker(private val tree: SyntaxTree, private val file: Sourc
         val part = (type as? UserType)?.parts?.singleOrNull()?.takeIf { it.typeArguments.isEmpty() }
         return when (part?.name?.value) {
             "Int" -> Type.INT
+            "Boolean" -> Type.BOOLEAN
             "String" -> Type.STRING
             else -> {
                 unsupported(type.node, "This type is")
@@ -390,13 +683,18 @@ internal class BodyChecker(private val tree: SyntaxTree, private val file: Sourc
 
     // ---- 報告 ----
 
+    private fun cannotApply(at: SyntaxElement, operator: Token, vararg types: Type) {
+        if (Type.NOTHING in types) unsupported(at, "Applying an operator to a value of the type Nothing is") // 仕様書に規則がない
+        else report(at, "The operator '${operator.kind.text}' cannot be applied to ${types.joinToString(" and ")}")
+    }
+
     private fun report(at: SyntaxElement, message: String) {
         diagnostics += Diagnostic(at.start, at.end, message)
     }
 
     private fun unsupported(at: SyntaxElement, what: String) {
         diagnostics += unsupportedDiagnostic(at, what)
-        assignmentsAreUnknown = true
+        isFlowUnknown = true
     }
 
     private fun unsupportedExpression(expression: ExpressionSyntax): Nothing? {

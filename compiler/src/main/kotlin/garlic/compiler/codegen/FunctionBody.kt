@@ -1,62 +1,231 @@
 package garlic.compiler.codegen
 
 import garlic.compiler.check.ArithmeticOperator
+import garlic.compiler.check.Block
+import garlic.compiler.check.ComparisonOperator
 import garlic.compiler.check.Expression
 import garlic.compiler.check.LocalVariable
+import garlic.compiler.check.LoopId
 import garlic.compiler.check.MainFunction
 import garlic.compiler.check.Statement
 import garlic.compiler.check.Type
 import garlic.compiler.syntax.SourceText
 import java.lang.classfile.CodeBuilder
 import java.lang.classfile.Label
+import java.lang.classfile.Opcode
 import java.lang.classfile.TypeKind
 import java.lang.constant.ClassDesc
+import java.lang.constant.ConstantDescs.CD_Object
 import java.lang.constant.ConstantDescs.CD_String
+import java.lang.constant.ConstantDescs.CD_boolean
 import java.lang.constant.ConstantDescs.CD_long
 import java.lang.constant.ConstantDescs.CD_void
 import java.lang.constant.ConstantDescs.INIT_NAME
 import java.lang.constant.ConstantDescs.MTD_void
 import java.lang.constant.MethodTypeDesc
 
-/** 関数 1 つの本体のバイトコードを、[code] に書く。 */
+/**
+ * 関数 1 つの本体のバイトコードを、[code] に書く。
+ *
+ * 届かない地点([isReachable] が false)のコードは書かない。
+ */
 internal class FunctionBody(private val source: SourceText, private val code: CodeBuilder) {
-    /** @property start 最初の代入の直後 */
-    private class Slot(val index: Int, val start: Label)
+    /**
+     * @property start コードの並びで、最初の代入の直後。デバッガには、ここから有効範囲の終わりまで変数を見せる。
+     * そのため、`if` の片方の分岐で初めて代入した変数は、もう片方の分岐では代入の前でも見え、無関係な値になる
+     */
+    private class Slot(val index: Int, val end: Int, val start: Label)
 
-    private val slots = LinkedHashMap<LocalVariable, Slot>()
+    private val slots = HashMap<LocalVariable, Slot>()
+
+    /** [slots] にある変数。場所を決めた順に並ぶ */
+    private val allocated = ArrayList<LocalVariable>()
+    private var nextLocal = 0
+
+    /** @property isUsed ここに届くジャンプを書いたか */
+    private class Target(val label: Label) {
+        var isUsed = false
+    }
+
+    /** @property pendingCount ループの始まりでの [pending] の数 */
+    private class OpenLoop(val breakTarget: Target, val continueTarget: Target, val pendingCount: Int)
+
+    private val loops = HashMap<LoopId, OpenLoop>()
+
+    /** 後の演算のために、スタックに積んだままにしている値 */
+    private val pending = ArrayList<TypeKind>()
+
+    private var isReachable = true
 
     /** 最後に行番号の表に書いた行 */
     private var currentLine = 0
 
     fun write(main: MainFunction) {
-        main.statements.forEach(::statement)
+        block(main.body)
+        if (!isReachable) return
         lineNumber(main.end)
         code.return_()
-        val end = code.newBoundLabel()
-        for ((variable, slot) in slots) {
-            // 定数プールに入らない長さの名前は、デバッガに見せない
-            if (variable.name.length <= MAX_CHUNK) code.localVariable(slot.index, variable.name, descriptor(variable.type), slot.start, end)
-        }
+    }
+
+    // ---- 文 ----
+
+    /** ブロックの値があれば、スタックに積む */
+    private fun block(block: Block) = scope(block.variables) { contents(block) }
+
+    private fun contents(block: Block) {
+        block.statements.forEach(::statement)
+        val value = block.value ?: return
+        lineNumber(block.valueStart)
+        expression(value)
     }
 
     private fun statement(statement: Statement) {
+        if (!isReachable) return
         lineNumber(statement.start)
         when (statement) {
             is Statement.Assign -> {
                 expression(statement.value)
+                if (!isReachable) return
+                lineNumber(statement.start)
                 store(statement.variable)
             }
-            is Statement.Println -> {
-                code.getstatic(SYSTEM, "out", PRINT_STREAM)
-                expression(statement.argument)
-                lineNumber(statement.start)
-                code.invokevirtual(PRINT_STREAM, "println", MethodTypeDesc.of(CD_void, descriptor(statement.argument.type)))
+            is Statement.Evaluate -> expression(statement.expression)
+            is Statement.Loop -> loop(statement)
+        }
+    }
+
+    private fun loop(loop: Statement.Loop) {
+        val start = Target(code.newLabel())
+        val end = Target(code.newLabel())
+        bind(start)
+        if (loop.isDoWhile) {
+            val condition = Target(code.newLabel())
+            loops[loop.id] = OpenLoop(end, condition, pending.size)
+            scope(loop.body.variables) {
+                contents(loop.body)
+                bind(condition)
+                lineNumber(loop.conditionStart)
+                jumpIf(true, loop.condition, start)
+            }
+        } else {
+            loops[loop.id] = OpenLoop(end, start, pending.size)
+            lineNumber(loop.conditionStart)
+            jumpIf(false, loop.condition, end)
+            block(loop.body)
+            jump(start)
+        }
+        bind(end)
+    }
+
+    // ---- ジャンプ ----
+
+    private fun jump(target: Target) {
+        if (!isReachable) return
+        code.goto_(target.label)
+        target.isUsed = true
+        isReachable = false
+    }
+
+    private fun branch(opcode: Opcode, target: Target) {
+        code.branch(opcode, target.label)
+        target.isUsed = true
+    }
+
+    private fun bind(target: Target) {
+        code.labelBinding(target.label)
+        isReachable = isReachable || target.isUsed
+    }
+
+    /** [condition] の値が [expected] なら [target] に飛び、そうでなければ次に進む */
+    private fun jumpIf(expected: Boolean, condition: Expression, target: Target) {
+        if (!isReachable) return
+        when (condition) {
+            is Expression.Bool -> if (condition.value == expected) jump(target)
+            is Expression.Not -> {
+                // 入れ子はいくらでも深くなるので、再帰しない
+                val chain = generateSequence(condition) { it.operand as? Expression.Not }.toList()
+                jumpIf(if (chain.size % 2 == 0) expected else !expected, chain.last().operand, target)
+            }
+            is Expression.Logical -> {
+                val chain = generateSequence(condition) { left -> (left.left as? Expression.Logical)?.takeIf { it.isAnd == condition.isAnd } }.toList()
+                val operands = listOf(chain.last().left) + chain.asReversed().map { it.right }
+                if (expected != condition.isAnd) { // 1 つでも expected なら、全体が決まる
+                    for (operand in operands) jumpIf(expected, operand, target)
+                } else {
+                    val next = Target(code.newLabel())
+                    for (operand in operands.dropLast(1)) jumpIf(!expected, operand, next)
+                    jumpIf(expected, operands.last(), target)
+                    bind(next)
+                }
+            }
+            is Expression.Compare -> {
+                // a == b == c の左への入れ子はいくらでも深くなるので、再帰しない。途中の結果は次の比較の左の値になるので、スタックに積む
+                val chain = generateSequence(condition) { it.left as? Expression.Compare }.toList()
+                expression(chain.last().left)
+                for (comparison in chain.drop(1).asReversed()) {
+                    val whenTrue = Target(code.newLabel())
+                    compare(comparison, true, whenTrue)
+                    loadJumpResult(whenTrue, ifJumped = true)
+                }
+                compare(condition, expected, target)
+            }
+            else -> {
+                expression(condition)
+                if (isReachable) branch(if (expected) Opcode.IFNE else Opcode.IFEQ, target)
             }
         }
     }
 
-    /** 式の値をスタックに積む */
+    /** 左の値がスタックにあるときに、右の値と比べ、結果が [expected] なら [target] に飛ぶ */
+    private fun compare(comparison: Expression.Compare, expected: Boolean, target: Target) {
+        val kind = kind(comparison.left.type)
+        whilePending(kind) { expression(comparison.right) }
+        if (!isReachable) return
+        lineNumber(comparison.operatorStart)
+        when (kind) {
+            TypeKind.LONG -> code.lcmp()
+            TypeKind.REFERENCE -> { // 5.8.1。equals は、等しければ 0 以外を返す
+                code.invokevirtual(CD_String, "equals", MethodTypeDesc.of(CD_boolean, CD_Object))
+                branch(if ((comparison.operator == ComparisonOperator.EQUAL) == expected) Opcode.IFNE else Opcode.IFEQ, target)
+                return
+            }
+            else -> code.ixor() // 等しければ 0
+        }
+        branch(opcode(comparison.operator, expected), target)
+    }
+
+    /** [target] に飛んでいれば [ifJumped] を、そうでなければ逆の値を、スタックに積む */
+    private fun loadJumpResult(target: Target, ifJumped: Boolean) {
+        val end = Target(code.newLabel())
+        if (isReachable) code.loadConstant(if (ifJumped) 0 else 1)
+        jump(end)
+        bind(target)
+        if (isReachable) code.loadConstant(if (ifJumped) 1 else 0)
+        bind(end)
+    }
+
+    /** 0 と比べた結果が [expected] なら飛ぶ命令 */
+    private fun opcode(operator: ComparisonOperator, expected: Boolean): Opcode = when (operator) {
+        ComparisonOperator.EQUAL -> if (expected) Opcode.IFEQ else Opcode.IFNE
+        ComparisonOperator.NOT_EQUAL -> if (expected) Opcode.IFNE else Opcode.IFEQ
+        ComparisonOperator.LESS -> if (expected) Opcode.IFLT else Opcode.IFGE
+        ComparisonOperator.LESS_EQUAL -> if (expected) Opcode.IFLE else Opcode.IFGT
+        ComparisonOperator.GREATER -> if (expected) Opcode.IFGT else Opcode.IFLE
+        ComparisonOperator.GREATER_EQUAL -> if (expected) Opcode.IFGE else Opcode.IFLT
+    }
+
+    // ---- 式 ----
+
+    /** スタックに [kind] の値が残っている間に、[write] を実行する */
+    private inline fun whilePending(kind: TypeKind, write: () -> Unit) {
+        pending += kind
+        write()
+        pending.removeLast()
+    }
+
+    /** 式の値をスタックに積む。値のない式([Type.UNIT] と [Type.NOTHING])なら、何も積まない */
     private fun expression(expression: Expression) {
+        if (!isReachable) return
         when (expression) {
             is Expression.Text -> loadString(expression.value)
             is Expression.Int64 -> code.loadConstant(expression.value)
@@ -66,7 +235,8 @@ internal class FunctionBody(private val source: SourceText, private val code: Co
                 val chain = generateSequence(expression) { it.left as? Expression.Arithmetic }.toList()
                 expression(chain.last().left)
                 for (operation in chain.asReversed()) {
-                    expression(operation.right)
+                    whilePending(TypeKind.LONG) { expression(operation.right) }
+                    if (!isReachable) return
                     lineNumber(operation.operatorStart)
                     arithmetic(operation.operator)
                 }
@@ -74,6 +244,7 @@ internal class FunctionBody(private val source: SourceText, private val code: Co
             is Expression.Negate -> {
                 val chain = generateSequence(expression) { it.operand as? Expression.Negate }.toList()
                 expression(chain.last().operand)
+                if (!isReachable) return
                 for (operation in chain.asReversed()) {
                     lineNumber(operation.operatorStart)
                     code.invokestatic(MATH, "negateExact", MethodTypeDesc.of(CD_long, CD_long))
@@ -88,7 +259,42 @@ internal class FunctionBody(private val source: SourceText, private val code: Co
                 if (expression.isPrefix) code.dup2()
                 store(expression.variable)
             }
+            is Expression.Bool -> code.loadConstant(if (expression.value) 1 else 0)
+            is Expression.Compare, is Expression.Logical, is Expression.Not -> {
+                val otherwise = Target(code.newLabel())
+                jumpIf(false, expression, otherwise)
+                loadJumpResult(otherwise, ifJumped = false)
+            }
+            is Expression.If -> conditional(expression)
+            is Expression.Jump -> {
+                val loop = loops.getValue(expression.loop)
+                // 行き先では、ループの始まりと同じ数の値だけがスタックにある
+                for (kind in pending.drop(loop.pendingCount).asReversed()) if (kind.slotSize() == 2) code.pop2() else code.pop()
+                jump(if (expression.isBreak) loop.breakTarget else loop.continueTarget)
+            }
+            is Expression.Println -> {
+                code.getstatic(SYSTEM, "out", PRINT_STREAM)
+                whilePending(TypeKind.REFERENCE) { expression(expression.argument) }
+                if (!isReachable) return
+                lineNumber(expression.start)
+                code.invokevirtual(PRINT_STREAM, "println", MethodTypeDesc.of(CD_void, descriptor(expression.argument.type)))
+            }
         }
+    }
+
+    private fun conditional(conditional: Expression.If) = scope(conditional.variables) {
+        val end = Target(code.newLabel())
+        for (branch in conditional.branches) {
+            val next = Target(code.newLabel())
+            branch.initializer?.let(::statement)
+            lineNumber(branch.conditionStart)
+            jumpIf(false, branch.condition, next)
+            block(branch.body)
+            jump(end)
+            bind(next)
+        }
+        conditional.otherwise?.let(::block)
+        bind(end)
     }
 
     /** 4.5.2。あふれたときと、0 で割ったときは ArithmeticException になる(9.2.3) */
@@ -120,23 +326,47 @@ internal class FunctionBody(private val source: SourceText, private val code: Co
             code.storeLocal(kind, slot.index)
             return
         }
-        val index = code.allocateLocal(kind)
-        if (index + kind.slotSize() > MAX_LOCALS) throw MethodTooLargeException()
+        val index = nextLocal
+        nextLocal += kind.slotSize()
+        if (nextLocal > MAX_LOCALS) throw MethodTooLargeException()
         code.storeLocal(kind, index)
-        slots[variable] = Slot(index, code.newBoundLabel())
+        slots[variable] = Slot(index, nextLocal, code.newBoundLabel())
+        allocated += variable
+    }
+
+    /** [write] の後で、[variables] の場所を空ける */
+    private inline fun scope(variables: List<LocalVariable>, write: () -> Unit) {
+        val outerCount = allocated.size
+        val outerNext = nextLocal
+        write()
+        val inner = allocated.subList(outerCount, allocated.size)
+        if (inner.isEmpty()) return
+        val end = code.newBoundLabel()
+        val ended = variables.toSet()
+        for (variable in inner.filter { it in ended }) {
+            val slot = slots.remove(variable)!!
+            // 定数プールに入らない長さの名前は、デバッガに見せない
+            if (variable.name.length <= MAX_CHUNK) code.localVariable(slot.index, variable.name, descriptor(variable.type), slot.start, end)
+        }
+        inner.removeAll(ended)
+        // 外側で宣言した変数に、この中で初めて代入していれば、その場所は残す
+        nextLocal = inner.maxOfOrNull { slots.getValue(it).end } ?: outerNext
     }
 
     private fun kind(type: Type): TypeKind = TypeKind.from(descriptor(type))
 
     private fun descriptor(type: Type): ClassDesc = when (type) {
         Type.INT -> CD_long
+        Type.BOOLEAN -> CD_boolean
         Type.STRING -> CD_String
+        Type.UNIT, Type.NOTHING -> throw IllegalArgumentException("$type の値はない")
     }
 
     // ---- 行番号と定数 ----
 
     /** これから書くコードの行を記録する。行番号の表には 65535 行までしか書けないので、それより後の行は記録しない */
     private fun lineNumber(position: Int) {
+        if (!isReachable) return
         val line = source.lineAt(position)
         if (line == currentLine || line > MAX_LINE) return
         code.lineNumber(line)
