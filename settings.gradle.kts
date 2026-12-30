@@ -4,4 +4,4 @@ plugins {
 
 rootProject.name = "garlic_lang"
 
-include("compiler")
+include("compiler", "benchmark")

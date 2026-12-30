@@ -1,0 +1,40 @@
+fun sumElements(a: Array<Int>): Int {
+    var sum = 0
+    for x in a { sum += x }
+    return sum
+}
+
+fun sumIndices(a: Array<Int>): Int {
+    var sum = 0
+    for i in 0 ..< a.size { sum += a[i] }
+    return sum
+}
+
+// n 以下の素数の個数
+fun countPrimes(n: Int): Int {
+    val composite = Array<Boolean>(n + 1)
+    var count = 0
+    for i in 2..n {
+        if !composite[i] {
+            count += 1
+            var j = i * i
+            while j <= n {
+                composite[j] = true
+                j += i
+            }
+        }
+    }
+    return count
+}
+
+fun insertionSort(a: Array<Int>) {
+    for i in 1 ..< a.size {
+        val x = a[i]
+        var j = i - 1
+        while j >= 0 && a[j] > x {
+            a[j + 1] = a[j]
+            j -= 1
+        }
+        a[j + 1] = x
+    }
+}
