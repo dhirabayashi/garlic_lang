@@ -224,6 +224,15 @@ A parameter `vararg xs: T` has type `Array<T>` inside the function. The rules of
 
 **[Open]** If the element type of the new array contains a type parameter of the calling function that is not `reified`, and the parameter would be needed to choose the JVM array type ([3.4.4](#344-creation)), the new array can have a more general JVM type than its Garlic type requires, for example `Object[]` instead of `String[]` when `String` is substituted for that type parameter. Such a call is permitted: `listOf(x)` can be written in any generic function. How the array is kept from being used as an `Array<String>` afterwards, for example by the called function returning it, is not yet decided.
 
+### 3.4.6 The number of elements
+
+An array has the member `val size: Int`, which is the number of its elements. Its type is `Int`, like that of an index ([4.8](04-conversions.md#48-indices-and-array-sizes)), although the JVM uses a 32-bit value for it. The other members of arrays are specified in the standard library specification.
+
+```kotlin
+var n = xs.size        // n is an Int
+xs.size = 3            // error: size is a val
+```
+
 ## 3.5 Class and interface types
 
 Each class or interface declaration `C` with type parameters `T1, …, Tn` introduces the types `C<A1, …, An>`, where each `Ai` is a type argument: a type or a projection ([3.8.3](#383-projections)). If `C` has no type parameters, its type is `C`.

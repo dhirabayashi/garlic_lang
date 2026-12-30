@@ -11,10 +11,13 @@ import java.io.PrintStream
 import java.lang.classfile.Attributes
 import java.lang.classfile.ClassFile
 import java.lang.classfile.attribute.CodeAttribute
+import java.lang.classfile.instruction.InvokeInstruction
+import java.lang.classfile.instruction.NewObjectInstruction
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Modifier
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -137,10 +140,17 @@ class CompilerTest {
     @Test
     fun `まだ対応していないもの`() {
         for (statement in listOf(
-            "for x in a { }", "a ?: return", "val (a, b) = c", "@A val x = 1", "Unit", "a to b", "a.f()", "(main)()", "foo(1)", "print(1)", "run { println(1) }",
+            "a ?: return", "val (a, b) = c", "@A val x = 1", "Unit", "a to b", "a.f()", "(main)()", "foo(1)", "print(1)", "run { println(1) }",
             "println()", "println(1, 2)", "println(x = 1)", "println(*a)", "println<Int>(1)", "println { }", "fun f() { }",
         )) assertError(statement, statement, "not yet supported")
-        for ((statement, target) in listOf("a[0] = 1" to "a[0]", "a.b += 1" to "a.b", "a[0]++" to "a[0]")) assertError(statement, target, "not yet supported")
+        for ((statement, target) in listOf(
+            "a.b += 1" to "a.b", "for c in \"ab\" { println(c) }" to "\"ab\"", "for x in return { }" to "return", "for i in \"a\" .. \"b\" { }" to "\"a\" .. \"b\"",
+            "for (a, b) in Array<Int>(1) { println(a) }" to "(a, b)", "for i: Int32 in 0 .. 1 { println(i) }" to "Int32", "val r = 0 ..< 3" to "0 ..< 3",
+            "val b = 1 in 0 ..< 3" to "1 in 0 ..< 3", "println(\"abc\"[0])" to "\"abc\"[0]", "println(\"abc\".size)" to "\"abc\".size",
+            "Array<Int>(1)[0] &+= 1" to "Array<Int>(1)[0] &+= 1", "val xs: Array<Int32>" to "Array<Int32>", "val xs: Array<Array<Int>>" to "Array<Array<Int>>",
+            "val xs = Array<Int?>(3)" to "Int?", "val xs = Array<Int>(3) { it }" to "Array<Int>(3) { it }", "val xs: Array<Int> = Array(3)" to "Array(3)",
+            "val xs = Array<Int>(3); println(xs.indices)" to "xs.indices", "val xs = Array<Int>(3); println(xs.size.a)" to "xs.size.a", "val xs = Array<Int>(3); println(xs?.size)" to "xs?.size",
+        )) assertError(statement, target, "not yet supported")
         for (argument in listOf("\"\$x\"", "1n", "1.0", "'a'", "null", "\"a\" < \"b\"", "true < false", "1 === 2", "1 &+ 2", "1 and 2", "\"a\" + 1", "f()", "main()", "println(1)", "if true { 1 } else { \"a\" }", "if true { } else { }")) assertError("println($argument)", argument, "not yet supported")
         for (declaration in listOf("val x = 1", "class A", "test \"a\" { }", "package a", "import a.b", "@file:A")) assertFileError(declaration, declaration, "not yet supported")
         for ((declaration, at) in listOf(
@@ -774,6 +784,218 @@ class CompilerTest {
         assertEquals(listOf(2, 4, 6), linesOf(result))
     }
 
+    /** [line] 行目(本体の 1 行目が 1)で [type] の例外が出て、メッセージが [message] を含み、それまでの出力が [output] であること */
+    private fun assertPanics(type: Class<out Throwable>, body: String, line: Int, message: String, output: String = "") {
+        val (actual, panic) = execute(compile("fun main() {\n$body\n}"))
+        assertTrue(type.isInstance(panic), "$body: $panic")
+        assertTrue(message in panic!!.message!!, "$body: ${panic.message}")
+        assertEquals(output to line + 1, actual to lineOf(panic), body)
+    }
+
+    private val outOfBounds = IndexOutOfBoundsException::class.java
+
+    @Test
+    fun `3_4 配列の作成と要素`() {
+        assertPrints("0\nfalse\n\n3\n2\n0\n", "val a = Array<Int>(3)\nval b: Array<Boolean> = Array<Boolean>(2)\nval c = Array<String>(1)\nprintln(a[2]); println(b[1]); println(c[0])\nprintln(a.size); println((b).size); println(Array<String>(0).size)")
+        assertPrints("7\n0\ntrue\nx\n", "val a = Array<Int>(2); val b = Array<Boolean>(2); val c = Array<String>(2)\na[1] = 7; (b[0]) = true; (c)[1] = \"x\"\nprintln(a[1]); println(a[0]); println(b[0]); println(c[1])")
+        assertPrints("true\n", "println(Array<String>(1)[0] == \"\")")
+        // 配列は参照なので、同じ配列を指す変数から変更が見える
+        assertPrints("5\ntrue\nfalse\n", "val a = Array<Int>(1); val b = a\nb[0] = 5\nprintln(a[0]); println(a == b); println(a == Array<Int>(1))")
+        assertPrints("3\n1\n", "val c = true\nval a = if c { Array<Int>(3) } else { Array<Int>(1) }\nprintln(a.size)\nprintln((if c { Array<Boolean>(1) } else { return }).size)")
+        assertPrints("4\n", "val a = Array<Int>(3); a[0] = 1; a[1] = 2; a[2] = 4\nprintln(a[a[a[0]]])")
+        assertFilePrints("9\nab\n", "fun set(xs: Array<Int>, i: Int): Array<Int> { xs[i] = 9; return xs }\nfun f(s: Array<String>) = s[0]\nfun main() { println(set(Array<Int>(2), 1)[1]); val s = Array<String>(1); s[0] = \"ab\"; println(f(s)) }")
+        assertFilePrints("I\nB\n", "fun f(x: Array<Int>) { println(\"I\") }\nfun f(x: Array<Boolean>) { println(\"B\") }\nfun main() { f(Array<Int>(1)); f(Array<Boolean>(1)) }")
+        // 同じ名前の関数があっても、型引数を書けば配列になる
+        assertFilePrints("1\n0\n", "fun Array(n: Int): Int = n\nfun main() { println(Array(1)); println(Array<Int>(1)[0]) }")
+        assertTrue(run(compile("fun main() { println(Array<Int>(1)) }")).startsWith("[J@"))
+        assertPrints("0\n0\n", "var n = 0\nArray<Int>(3)\nprintln(n); n++\nprintln(Array<Int>(1)[0])")
+    }
+
+    @Test
+    fun `3_4_4 配列のサイズの検査`() {
+        for (n in listOf("-1", "-9223372036854775808", "-4294967296", "-4294967295", "-2147483649")) {
+            for (type in listOf("Int", "String")) assertPanics(NegativeArraySizeException::class.java, "val n = $n\nval a = Array<$type>(n)", 2, n)
+        }
+        for (n in listOf("2147483648", "4294967296", "4294967297", "9223372036854775807")) {
+            for (type in listOf("Int", "Boolean")) assertPanics(IllegalArgumentException::class.java, "val n = $n\nval a = Array<$type>(\nn)", 2, n)
+        }
+        // 途中の値がスタックに残っていても同じ
+        assertPanics(NegativeArraySizeException::class.java, "println(1 + Array<Int>(-1).size)", 1, "-1")
+    }
+
+    @Test
+    fun `4_8 添字は、どの書き方でも 64 ビットのまま調べる`() {
+        val uses = listOf("println(xs[i])", "xs[i] = 1", "xs[i] += 1", "xs[i] -= 1", "xs[i]++", "--xs[i]", "println(xs[i]++)", "println(++xs[i])", "val y = 1 + xs[i] * 2", "if xs[i] == 0 { }", "for k in 0 .. xs[i] { }", "xs[xs[i]] = 0")
+        for (i in listOf("3", "-1", "4294967296", "4294967298", "-4294967296", "2147483648", "-2147483648", "9223372036854775807", "-9223372036854775808")) {
+            for (use in uses) assertPanics(outOfBounds, "val xs = Array<Int>(3)\nval i = $i\n$use", 3, i)
+        }
+        for (type in listOf("Boolean" to "true", "String" to "\"a\"")) {
+            for (use in listOf("println(xs[i])", "xs[i] = ${type.second}")) assertPanics(outOfBounds, "val xs = Array<${type.first}>(3)\nval i = 4294967296\n$use", 3, "4294967296")
+        }
+        assertPanics(outOfBounds, "val xs = Array<Int>(0)\nprintln(\nxs[0])", 3, "0")
+    }
+
+    @Test
+    fun `6_4 配列の要素への代入の順序`() {
+        val f = "fun t(n: Int): Int { println(n); return n }\nfun a(xs: Array<Int>): Array<Int> { println(\"a\"); return xs }\n"
+        fun check(expected: String, body: String) = assertFilePrints(expected.replace(" ", "\n") + "\n", "${f}fun main() { val xs = Array<Int>(3); $body }")
+        check("a 1 5 5", "a(xs)[t(1)] = t(5); println(xs[1])")
+        check("a 1 5 12", "xs[1] = 7; a(xs)[t(1)] += t(5); println(xs[1])")
+        check("a 1 1", "a(xs)[t(1)]++; println(xs[1])")
+        check("a 1 0 a 1 2 a 1 2 a 1 0 0", "println(a(xs)[t(1)]++); println(++a(xs)[t(1)]); println(a(xs)[t(1)]--); println(--a(xs)[t(1)]); println(xs[1])")
+        check("5 1", "xs[0] = 1; xs[0] += if true { xs[0] = 100; 4 } else { 0 }; println(xs[0]); println(xs[0 + 0] - 4)") // 右辺より先に読む
+        check("20 -3 6 2 0", "xs[0] = 10; xs[0] *= 2; println(xs[0]); xs[1] -= 3; println(xs[1]); xs[1] *= -2; println(xs[1]); xs[1] /= 3; println(xs[1]); xs[1] %= 2; println(xs[1])")
+        check("3 7", "val i = xs.size; xs[xs[0]++] = xs[0] + 6; println(i); println(xs[0])") // 添字は、右辺より先に評価する
+        // 代入では、右辺を評価した後に添字を調べる。複合代入では、前に調べる
+        for ((use, output) in listOf("xs[3] = t(5)" to "5\n", "xs[3] += t(5)" to "", "xs[t(3)] = t(5)" to "3\n5\n", "xs[t(3)] -= t(5)" to "3\n")) {
+            val (actual, panic) = execute(compile("${f}fun main() { val xs = Array<Int>(3); $use }"))
+            assertIs<IndexOutOfBoundsException>(panic, use)
+            assertEquals(output, actual, use)
+        }
+        assertIs<ArithmeticException>(execute(compile("fun main() { val xs = Array<Int>(3); xs[3] = 1 / xs[0] }")).second)
+        for (use in listOf("xs[0] += 1", "xs[0]++", "++xs[0]", "println(xs[0]++)", "println(++xs[0])", "xs[0] *= 2", "xs[0] -= -1")) {
+            assertPanics("val xs = Array<Int>(1)\nxs[0] = 9223372036854775807\n$use", 3)
+        }
+        // 途中の値を積んだまま抜ける
+        assertPrints("0\n6\n", "val xs = Array<Int>(1)\nwhile true { xs[0] = 5 + (if xs[0] == 0 { break } else { 1 }) }\nprintln(xs[0])\nvar n = 0\nwhile true { xs[0] += if n > 3 { break } else { n++; n - 1 } }\nprintln(xs[0])")
+        assertPrints("0\n", "val xs = Array<Int>(1)\nwhile true { xs[if true { break } else { 0 }] = 1 }\nwhile true { println(xs[if true { break } else { 0 }]) }\nwhile true { xs[if true { break } else { 0 }]++ }\nprintln(xs[0])")
+    }
+
+    @Test
+    fun `配列の誤り`() {
+        val xs = "val xs = Array<Int>(3)\n"
+        assertError("${xs}xs[\"a\"] = 1", "\"a\"", "is String, but Int is expected")
+        assertError("${xs}xs[0] = \"a\"", "\"a\"", "is String, but Int is expected")
+        assertError("${xs}xs[0] += \"a\"", "xs[0] += \"a\"", "'+=' cannot be applied to Int and String")
+        assertError("${xs}println(xs[true])", "true", "is Boolean, but Int is expected")
+        assertError("${xs}println(xs[9223372036854775808])", "9223372036854775808", "does not fit in Int")
+        assertError("${xs}println(xs[0, 1])", "xs[0, 1]", "exactly one index")
+        assertError("${xs}xs[0]", "xs[0]", "not used")
+        assertError("${xs}xs.size", "xs.size", "not used")
+        for (use in listOf("xs.size = 3", "xs.size += 1", "xs.size++", "(xs.size) = 3")) assertError("$xs$use", "xs.size", "cannot be changed")
+        assertError("val b = Array<Boolean>(1)\nb[0]++", "b[0]++", "'++' cannot be applied to Boolean")
+        assertError("val b = Array<Boolean>(1)\nb[0] += true", "b[0] += true", "cannot be applied to Boolean and Boolean")
+        assertError("val s = \"abc\"\ns[0] = \"x\"", "s[0]", "String cannot be changed")
+        assertError("val n = 1\nprintln(n[0])", "n[0]", "no elements to index")
+        assertError("${xs}xs = Array<Int>(1)", "xs", "declare it with 'var'")
+        assertError("val ys: Array<Int>\nys[0] = 1", "ys", "not been assigned")
+        assertError("val ys: Array<Boolean> = Array<Int>(1)", "Array<Int>(1)", "Array<Int>, but Array<Boolean> is expected")
+        assertError("${xs}println(xs == Array<Boolean>(1))", "xs == Array<Boolean>(1)", "Array<Int> and Array<Boolean>")
+        assertError("${xs}println(xs + 1)", "xs + 1", "cannot be applied to Array<Int> and Int")
+        assertError("val a = Array<Int>()", "Array<Int>()", "no argument for the size")
+        assertError("val a = Array<Int, Int>(1)", "Array<Int, Int>(1)", "one type parameter")
+        assertError("val a = Array<out Int>(1)", "out Int", "projection")
+        assertError("val a = Array<*>(1)", "*", "projection")
+        assertError("val a = Array<Int>(\"a\")", "\"a\"", "is String, but Int is expected")
+        assertError("nope[0] = 1", "nope", "cannot be found")
+        assertError("nope[0] += 1", "nope", "cannot be found")
+        assertError("println(nope[0][1])", "nope", "cannot be found")
+        assertError("${xs}xs[0] = nope", "nope", "cannot be found")
+        assertError("val a = nope[0]\nprintln(a + 1)\nfor x in a { println(x + 1) }", "nope", "cannot be found")
+        // 誤りの後も、残りの部分を調べる
+        for (creation in listOf("Array<*>", "Array<Int, Int>")) assertEquals(2, compile("fun main() { val a = $creation(nope) }").diagnostics.size, creation)
+        for (use in listOf("Array<out Int>(@)", "Array<Int, Int>(@)", "nope[0].size[@]")) {
+            val index = "if true { x = 1; 1 } else { return }"
+            assertEquals(1, compile("fun main() {\nval x: Int\nval a = ${use.replace("@", index)}\nprintln(x)\n}").diagnostics.size, use)
+        }
+        // 対応していない演算子の関数があれば、それだけを報告する
+        for ((operator, use) in listOf("set(i: Int, v: Int) { }" to "n[0] = 1", "get(i: Int): Int = 1" to "println(n[0])", "set(i: Int, v: Int) { }" to "n[0] += 1", "get(i: Int): Int = 1" to "n[0]++")) {
+            assertFileError("operator fun Int.$operator\nfun main() { val n = 1; $use }", "Int", "not yet supported")
+        }
+        assertEquals(2, compile("operator fun Int.get(i: Int): Int = 1\nfun main() { val n = 1; n[0] = 1 }").diagnostics.size)
+        for (declaration in listOf("fun main(args: Array<String>): Int = 1", "fun main(args: Array<String>) { }\nfun main() { }")) assertFileError(declaration, "Array<String>", "not yet supported")
+        assertTrue(compile("fun main() {\n${xs}println(xs" + "[0]".repeat(20_000) + ")\n}").diagnostics.size == 1)
+    }
+
+    @Test
+    fun `6_5_1 範囲の for`() {
+        assertPrints("0\n1\n2\n", "for i in 0 ..< 3 { println(i) }")
+        assertPrints("0\n1\n2\n", "for i in (0 .. 2) { println(i) }")
+        assertPrints("end\n", "for i in 0 ..< 0 { println(i) }\nfor i in 1 .. 0 { println(i) }\nfor i in 5 ..< -5 { println(i) }\nfor i in 9223372036854775807 .. -9223372036854775808 { println(i) }\nprintln(\"end\")")
+        assertPrints("-1\n0\n5\n", "for i: Int in -1 .. 0 { println(i) }\nfor i in 5 .. 5 { println(i) }")
+        assertPrints("hi\nhi\nhi\n", "for _ in 0 ..< 2 { println(\"hi\") }\nfor _ in 0 .. 0 { println(\"hi\") }")
+        // 端の値で終わる
+        assertPrints("9223372036854775806\n9223372036854775807\n9223372036854775806\n", "val m = 9223372036854775807\nfor i in m - 1 .. m { println(i) }\nfor i in m - 1 ..< m { println(i) }")
+        assertPrints("-9223372036854775808\n-9223372036854775808\n", "val m = -9223372036854775808\nfor i in m .. m { if i == m { println(i); continue } }\nfor i in m ..< m + 1 { println(i) }")
+        // 両端は、左から 1 回だけ評価する。後で変数を変えても、回数は変わらない
+        assertFilePrints("1\n3\nx\nx\nx\n10\n", "fun t(n: Int): Int { println(n); return n }\nfun main() { for _ in t(1) .. t(3) { println(\"x\") }; var n = 2; for _ in 0 ..< n { n += 4 }; println(n) }")
+        assertPrints("0\n2\n", "for i in 0 ..< 10 {\nif i == 1 { continue }\nif i == 3 { break }\nprintln(i)\n}")
+        assertPrints("0\n2\n", "for i in 0 .. 9 {\nif i == 1 { continue }\nif i == 3 { break }\nprintln(i)\n}")
+        assertPrints("0\n10\n", "outer@ for i in 0 ..< 3 {\nfor j in 0 ..< 3 {\nif j == 1 { continue@outer }\nif i == 2 { break@outer }\nprintln(i * 10 + j)\n}\n}")
+        assertPrints("45\n", "var sum = 0\nfor i in 0 ..< 10 { sum += i }\nprintln(sum)")
+        assertPrints("7\n", "println(1 + (if true { var s = 0; for i in 0 .. 3 { s = s + (if i == 0 { continue } else { i }) }; s } else { 0 }))")
+        assertPrints("1\n2\n8\n", "val i = 8\nfor i in 1 .. 2 { val i = i; println(i) }\nprintln(i)")
+        assertPrints("end\n", "while true { for i in 0 ..< (if true { break } else { 1 }) { println(i) } }\nwhile true { for i in (if true { break } else { 0 }) .. 1 { } }\nprintln(\"end\")")
+        assertPanics("for i in 0 ..< 3 {\nval m = 9223372036854775807\nprintln(m + (i + 1)) }", 3)
+        assertPanics("println(1)\nval m = 9223372036854775807\nfor i in 0 ..< m + 1 { }", 3, "1\n")
+    }
+
+    @Test
+    fun `6_5_1 配列の for`() {
+        val xs = "val xs = Array<Int>(3)\nxs[1] = 1; xs[2] = 2\n"
+        assertPrints("0\n1\n9\n", "${xs}for x in xs { if x == 0 { xs[2] = 9 }; println(x) }") // 要素は、各回の始めに読む
+        assertPrints("0\n1\n2\n5\n", "var ${xs.substring(4)}for x in xs { xs = Array<Int>(5); println(x) }\nprintln(xs.size)")
+        assertPrints("a\n\n", "val s = Array<String>(2); s[0] = \"a\"\nfor x: String in s { println(x) }")
+        assertPrints("true\n", "val b = Array<Boolean>(9); b[4] = true\nfor x in b { if x { println(x) } }")
+        assertPrints("end\n", "for x in Array<Int>(0) { println(x) }\nprintln(\"end\")")
+        assertPrints("1\n", "${xs}for x in xs { if x == 0 { continue }; if x == 2 { break }; println(x) }")
+        assertPrints("n\nn\nn\n", "${xs}for _ in xs { println(\"n\") }")
+        assertPrints("4\n", "${xs}var n = 0\nouter@ for a in xs { for b in xs { if b > a { continue@outer }; if a + b > 2 { break@outer }; n++ } }\nprintln(n)")
+        assertFilePrints("m\n0\n0\n", "fun m(): Array<Int> { println(\"m\"); return Array<Int>(2) }\nfun main() { for x in m() { println(x) } }")
+        // ローカル変数が 255 個を超えても、添字を進められる
+        assertPrints("0\n1\n2\n", (1..200).joinToString("\n") { "val v$it = $it" } + "\n${xs}for x in xs { println(x) }")
+        assertFilePrints("2\n-1\n", "fun find(xs: Array<Int>, x: Int): Int { var i = 0; for a in xs { if a == x { return i }; i++ }; return -1 }\nfun main() { ${xs.replace("\n", ";")} println(find(xs, 2)); println(find(xs, 5)) }")
+    }
+
+    @Test
+    fun `6_5_1 for の誤りと、代入の有無`() {
+        assertError("for i in 0 ..< 3 { i += 1 }", "i", "the variable of a 'for'")
+        assertError("for i in 0 ..< 3 { i = 1 }", "i", "the variable of a 'for'")
+        assertError("for i in 0 ..< 3 { i++ }", "i", "the variable of a 'for'")
+        assertError("for i in 10 { println(i + 1) }", "10", "has no elements")
+        assertError("for x: String in Array<Int>(1) { println(x == \"a\") }", "String", "The type of the elements is Int")
+        assertError("for i in 0 ..< \"a\" { println(i) }", "0 ..< \"a\"", "cannot be applied to Int and String")
+        assertError("for i in 0 ..< 9223372036854775808 { }", "9223372036854775808", "does not fit in Int")
+        assertError("for i in 0 ..< 3 { }\nprintln(i)", "i", "cannot be found")
+        assertError("for i in 0 ..< i { }", "i", "cannot be found")
+        assertError("for i in nope { println(i + 1) }", "nope", "cannot be found")
+        assertError("for i in 0 ..< 3 { println(nope) }", "nope", "cannot be found")
+        assertError("for i in 0 ..< (if true { break } else { 1 }) { }", "break", "not in the body of a loop")
+        assertError("val x: Int\nfor i in 0 ..< 3 { x = i }", "x", "earlier iteration of the loop")
+        assertError("var x: Int\nfor i in 0 ..< 3 { x = i }\nprintln(x)", "x", "may not have been assigned")
+        assertError("var x: Int\nfor i in 0 ..< 3 { x = i; break }\nprintln(x)", "x", "may not have been assigned")
+        assertError("val x: Int\nwhile true { for i in 0 ..< (if true { x = 1; 2 } else { 3 }) { } }", "x", "earlier iteration of the loop")
+        assertPrints("1\n", "val x: Int\nfor i in 0 ..< (if true { x = 1; 2 } else { x = 2; 3 }) { if i > 5 { println(i) } }\nprintln(x)") // in の後は 1 回だけ
+        assertPrints("0\n0\n", "for i in 0 ..< 2 { val x: Int; x = 0; println(x) }")
+        assertPrints("0\n9\n", "val x: Int\nfor i in 0 ..< 3 { if i == 0 { println(i) }; x = 5; break }\nval y = 9\nprintln(y)")
+        assertFileError("fun f(): Int { for i in 0 ..< 3 { return i } }", "}", "reach its end")
+        assertFileError("fun f(): Int { for i in 0 ..< 3 { while true { } } }", "}", "reach its end")
+        assertFilePrints("4\n", "fun f(): Int { for i in 0 ..< (if true { return 4 } else { 5 }) { }; return 6 }\nfun main() { println(f()) }")
+    }
+
+    @Test
+    fun `範囲の for は、オブジェクトを作らない`() {
+        val result = compile("fun f(xs: Array<Int>) {\nfor i in 0 ..< xs.size { xs[i] += i }\nfor i in 0 .. 2 { xs[i]++ }\nfor x in xs { println(x) }\n}\nfun main() { f(Array<Int>(3)) }")
+        assertEquals("1\n2\n3\n", run(result))
+        val code = ClassFile.of().parse(result.classes.values.single()).methods().single { it.methodName().stringValue() == "f" }.findAttribute(Attributes.code()).get()
+        assertTrue(code.elementList().none { it is NewObjectInstruction })
+        val calls = code.elementList().filterIsInstance<InvokeInstruction>().map { it.name().stringValue() }.toSet()
+        assertEquals(setOf("requireNonNull", "checkIndex", "addExact", "println"), calls)
+        val names = code.findAttribute(Attributes.localVariableTable()).get().localVariables().map { it.name().stringValue() }
+        assertEquals(listOf("i", "i", "x", "xs"), names.sorted()) // 一時変数は見せない
+    }
+
+    @Test
+    fun `8_4 Java から見た配列の引数`() {
+        val type = load(compile("fun f(a: Array<Int>, b: Array<Boolean>, c: Array<String>): Array<String> = c\nfun main() { }"))
+        val method = type.declaredMethods.single { it.name == "f" }
+        val strings = Array<String>::class.java
+        assertEquals(listOf(LongArray::class.java, BooleanArray::class.java, strings, strings), method.parameterTypes.toList() + method.returnType)
+        val error = assertFailsWith<InvocationTargetException> { method.invoke(null, longArrayOf(), booleanArrayOf(), null) }
+        assertIs<NullPointerException>(error.targetException)
+        assertTrue("'c'" in error.targetException.message!!)
+    }
+
     /** main の行番号の表 */
     private fun linesOf(result: Compiler.Result): List<Int> {
         val table = codeOf(result).findAttribute(Attributes.lineNumberTable()).get()
@@ -791,10 +1013,14 @@ class CompilerTest {
         "01-lexical-structure/comment-markers-in-string", "01-lexical-structure/block-comment-acts-as-line-terminator",
         "01-lexical-structure/quoted-underscore", "01-lexical-structure/quoted-same-as-plain", "01-lexical-structure/explicit-semicolons",
         "01-lexical-structure/operator-at-line-start", "01-lexical-structure/return-at-line-end", "01-lexical-structure/soft-keywords-as-names",
-        "01-lexical-structure/integer-literals", "02-syntax/no-block-statement", "02-syntax/double-negation", "02-syntax/postfix-on-next-line",
-        "03-types/int-is-64-bit", "04-conversions/smallest-int-literal", "04-conversions/literal-arithmetic-rounds-toward-zero",
-        "04-conversions/division-by-zero-at-run-time", "05-expressions/operands-left-to-right", "05-expressions/named-arguments-in-written-order",
-        "05-expressions/return-in-an-operand", "05-expressions/not-assignable-to-the-expected-type",
+        "01-lexical-structure/integer-literals", "01-lexical-structure/label-before-loop", "01-lexical-structure/ranges-of-literals", "02-syntax/no-block-statement", "02-syntax/double-negation", "02-syntax/postfix-on-next-line",
+        "03-types/int-is-64-bit", "03-types/array-size", "03-types/array-size-too-large", "03-types/array-member-size", "03-types/array-member-size-is-a-val",
+        "04-conversions/smallest-int-literal", "04-conversions/literal-arithmetic-rounds-toward-zero",
+        "04-conversions/division-by-zero-at-run-time", "04-conversions/index-is-checked-in-64-bits", "04-conversions/negative-index",
+        "04-conversions/index-check-in-assignment", "04-conversions/index-check-in-compound-assignment", "04-conversions/index-check-in-increment",
+        "05-expressions/operands-left-to-right", "05-expressions/named-arguments-in-written-order",
+        "05-expressions/return-in-an-operand", "05-expressions/index-checked-after-evaluation", "05-expressions/block-ending-with-a-declaration-is-unit",
+        "05-expressions/increment-evaluates-the-parts-once", "05-expressions/not-assignable-to-the-expected-type",
         "05-expressions/local-used-before-its-declaration-without-outer", "05-expressions/initializer-uses-the-outer-variable",
         "05-expressions/positional-and-named-arguments", "05-expressions/positional-after-named-at-another-position",
         "05-expressions/logical-operator-errors", "05-expressions/equality-evaluates-both-operands",
@@ -806,6 +1032,8 @@ class CompilerTest {
         "06-statements/val-not-assigned-on-every-path", "06-statements/val-in-a-loop", "06-statements/val-in-a-loop-that-is-left",
         "06-statements/do-while-condition-uses-the-body", "06-statements/continue-that-skips-a-declaration", "06-statements/while-and-do-while",
         "06-statements/conditions-of-loops-must-be-boolean", "06-statements/continue-in-while-and-do-while",
+        "06-statements/order-of-an-assignment", "06-statements/index-is-checked-after-the-value", "06-statements/compound-assignment-evaluates-the-target-once",
+        "06-statements/range-bounds-are-evaluated-once",
         "10-program-execution/main-without-a-parameter", "10-program-execution/main-with-an-expression-body",
     )
 

@@ -42,7 +42,7 @@ internal class Functions(private val tree: SyntaxTree, private val file: SourceF
 
     /** [name] が、対応していない宣言や、別のファイルにあるかもしれないか */
     fun isUnknown(name: String): Boolean =
-        name in unknownNames || name !in byName && name != "println" && (file.packageName != null || file.imports.isNotEmpty())
+        name in unknownNames || name !in byName && name != "println" && name != "Array" && (file.packageName != null || file.imports.isNotEmpty())
 
     /** 名前だけを覚える */
     fun addUnknown(name: Token?) {
@@ -84,6 +84,8 @@ internal class Functions(private val tree: SyntaxTree, private val file: SourceF
             if (parameter.default != null) unsupported(parameter.node, "A default value is")
             type(parameter.type!!, isReturnType = false)
         }
+        // 戻り値の型によっては、プログラムの入口になる(10.1.1)。入口として呼び出す処理は、まだない
+        if (name.value == "main" && types.singleOrNull() == Type.Array(Type.STRING)) unsupported(syntax.parameters[0]!!.type!!.node, "A 'main' with this parameter is")
         val declaredType = syntax.returnType?.let { type(it, isReturnType = true) } ?: if (syntax.body != null) Type.UNIT else null
         if (diagnostics.size > before) return null
 
@@ -265,12 +267,20 @@ internal class FunctionContext(val name: String, val returnType: Type?)
 /** 対応している型なら、それを返す。そうでなければ null */
 internal fun builtInType(type: TypeSyntax): Type? {
     if (type is ParenthesizedType) return builtInType(type.type!!)
-    val part = (type as? UserType)?.parts?.singleOrNull()?.takeIf { it.typeArguments.isEmpty() }
-    return when (part?.name?.value) {
+    val part = (type as? UserType)?.parts?.singleOrNull() ?: return null
+    if (part.name?.value == "Array") return part.typeArguments.singleOrNull()?.let(::elementType)?.let { Type.Array(it) }
+    if (part.typeArguments.isNotEmpty()) return null
+    return when (part.name?.value) {
         "Int" -> Type.INT
         "Boolean" -> Type.BOOLEAN
         "String" -> Type.STRING
         "Unit" -> Type.UNIT
         else -> null
     }
+}
+
+/** 対応している配列の要素の型なら、それを返す。そうでなければ null */
+internal fun elementType(argument: TypeProjection): Type? {
+    if (argument.isStar || argument.variance != null) return null
+    return builtInType(argument.type!!).takeIf { it == Type.INT || it == Type.BOOLEAN || it == Type.STRING }
 }

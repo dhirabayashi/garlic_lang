@@ -508,6 +508,31 @@ fun <T> countAll(vararg xs: T): Int = xs.size
 val n = countAll(1, 2)                 // error: T = Int, and countAll is not inline
 ```
 
+### array-member-size
+
+Section: [3.4.6](../03-types.md#346-the-number-of-elements).
+
+```kotlin
+fun main() {
+    val xs = Array<Int>(3)
+    var n = xs.size
+    n = n * 3_000_000_000              // OK: n is an Int, not an Int32
+    println(n)                         // prints: 9000000000
+    println(Array<String>(0).size)     // prints: 0
+}
+```
+
+### array-member-size-is-a-val
+
+Section: [3.4.6](../03-types.md#346-the-number-of-elements).
+
+```kotlin
+fun f(xs: Array<Int>) {
+    xs.size = 3                        // error
+    xs.size += 1                       // error
+}
+```
+
 ## 3.5 Class and interface types
 
 ### type-arguments-and-bounds

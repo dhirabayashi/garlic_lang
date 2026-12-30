@@ -18,17 +18,22 @@ class Function(val name: String, val parameters: List<LocalVariable>, val isPriv
  */
 class CheckedFunction(val function: Function, val returnType: Type, val body: Block, val nameStart: Int, val nameEnd: Int, val end: Int?)
 
-enum class Type(private val text: String) {
-    INT("Int"),
-    BOOLEAN("Boolean"),
-    STRING("String"),
+sealed class Type(private val text: String) {
+    object INT : Type("Int")
+    object BOOLEAN : Type("Boolean")
+    object STRING : Type("String")
 
     /** 値を持たないものとして扱う。関数の結果にはできるが、`Unit` の値を使うほかの式には、まだ対応していない */
-    UNIT("Unit"),
+    object UNIT : Type("Unit")
 
     /** 後に続く地点に届かない(6.1.2) */
-    NOTHING("Nothing"),
-    ;
+    object NOTHING : Type("Nothing")
+
+    /** @property element 今は [INT]・[BOOLEAN]・[STRING] だけ */
+    class Array(val element: Type) : Type("Array<$element>") {
+        override fun equals(other: Any?) = other is Array && other.element == element
+        override fun hashCode() = element.hashCode() + 1
+    }
 
     override fun toString() = text
 }
@@ -55,6 +60,18 @@ sealed interface Statement {
     /** 代入。初期化子のある宣言と、値を使わない `x++` も、これで表す。初期化子のない宣言は、文として残さない */
     class Assign(val variable: LocalVariable, val value: Expression, override val start: Int) : Statement
 
+    /** 配列の要素への代入(6.4.2)。添字は、[value] を評価した後に調べる */
+    class AssignElement(val element: Expression.Element, val value: Expression, override val start: Int) : Statement
+
+    /**
+     * 配列の要素への複合代入(6.4.4)。添字は、[operand] を評価する前に調べる。値を使わない `xs[i]++` も、これで表す
+     *
+     * @property operatorStart 演算子の位置。panic したときに、この行を示す
+     */
+    class UpdateElement(
+        val element: Expression.Element, val operator: ArithmeticOperator, val operand: Expression, val operatorStart: Int, override val start: Int,
+    ) : Statement
+
     /** 式を実行し、値があれば捨てる */
     class Evaluate(val expression: Expression, override val start: Int) : Statement
 
@@ -66,6 +83,19 @@ sealed interface Statement {
     class Loop(
         val id: LoopId, val isDoWhile: Boolean, val condition: Expression, val conditionStart: Int, val body: Block, override val start: Int,
     ) : Statement
+
+    /**
+     * `in` の直後に範囲を書いた `for`。範囲のオブジェクトは作らない(6.5.1)
+     *
+     * @property variable `_` なら null
+     * @property isInclusive `..` か。そうでなければ `..<`
+     */
+    class ForRange(
+        val id: LoopId, val variable: LocalVariable?, val from: Expression, val to: Expression, val isInclusive: Boolean, val body: Block, override val start: Int,
+    ) : Statement
+
+    /** 配列の要素を順に見る `for`。[variable] は [ForRange] と同じ */
+    class ForArray(val id: LoopId, val variable: LocalVariable?, val array: Expression, val body: Block, override val start: Int) : Statement
 }
 
 /** 型の決まった式。誤りのあった式は、この木に入らない */
@@ -106,6 +136,28 @@ sealed interface Expression {
     class Increment(val variable: LocalVariable, val operator: ArithmeticOperator, val isPrefix: Boolean, val operatorStart: Int) : Expression {
         override val type get() = Type.INT
     }
+
+    /**
+     * 配列の要素
+     *
+     * @property bracketStart `[` の位置。panic したときに、この行を示す
+     */
+    class Element(val array: Expression, val index: Expression, val bracketStart: Int) : Expression {
+        override val type get() = (array.type as Type.Array).element
+    }
+
+    /** 値を使う `xs[i]++` と `xs[i]--`。ほかは [Increment] と同じ */
+    class IncrementElement(val element: Element, val operator: ArithmeticOperator, val isPrefix: Boolean, val operatorStart: Int) : Expression {
+        override val type get() = Type.INT
+    }
+
+    /** 配列の `size` */
+    class Size(val array: Expression) : Expression {
+        override val type get() = Type.INT
+    }
+
+    /** 要素がゼロ値の、新しい配列 */
+    class NewArray(override val type: Type.Array, val size: Expression, val start: Int) : Expression
 
     /** 左右の型は同じ。大小の比較なら [Type.INT] だけ */
     class Compare(val operator: ComparisonOperator, val left: Expression, val right: Expression, val operatorStart: Int) : Expression {

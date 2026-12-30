@@ -46,7 +46,7 @@ internal class BodyChecker(
     /** 引数の有効範囲は、本体のブロックの外側になる(6.2.2) */
     private fun parameter(name: Token, variable: LocalVariable) {
         // 同じ名前の引数が 2 つあれば、どちらのつもりか分からないので、使い方は調べない
-        val local = Local(isVar = false, variable.takeUnless { name.value in scope.locals }, localCount++, loopDepth = 0, isParameter = true)
+        val local = Local(isVar = false, variable.takeUnless { name.value in scope.locals }, localCount++, loopDepth = 0, fixedAs = "a parameter")
         scope.locals[name.value as String] = local
         flow.declare(local, isAssigned = true)
     }
@@ -99,6 +99,7 @@ internal class BodyChecker(
     private fun statement(statement: StatementSyntax, previous: StatementSyntax?): Statement? = when (statement) {
         is VariableDeclaration -> variableDeclaration(statement)
         is Assignment -> assignment(statement)
+        is ForLoop -> forLoop(statement)
         is WhileLoop -> whileLoop(statement)
         is DoWhileLoop -> doWhileLoop(statement)
         is ExpressionSyntax -> expressionStatement(statement, previous)
@@ -142,14 +143,15 @@ internal class BodyChecker(
         return if (variable != null && value != null) Statement.Assign(variable, value, declaration.node.start) else null
     }
 
-    private fun declare(name: Token, isVar: Boolean, variable: LocalVariable?, isAssigned: Boolean) {
-        val local = Local(isVar, variable, localCount++, loops.size)
+    private fun declare(name: Token, isVar: Boolean, variable: LocalVariable?, isAssigned: Boolean, fixedAs: String? = null) {
+        val local = Local(isVar, variable, localCount++, loops.size, fixedAs)
         scope.locals[name.value as String] = local
         if (variable != null) scope.variables += variable
         flow.declare(local, isAssigned)
     }
 
     private fun assignment(assignment: Assignment): Statement? {
+        (withoutParentheses(assignment.target!!) as? IndexExpression)?.let { return elementAssignment(assignment, it) }
         val operatorToken = assignment.operator
         val local = target(assignment.target!!)
         if (operatorToken.kind == ASSIGN) { // 6.4.2
@@ -183,12 +185,55 @@ internal class BodyChecker(
         return Statement.Assign(local.variable!!, result, assignment.node.start)
     }
 
+    private fun elementAssignment(assignment: Assignment, target: IndexExpression): Statement? {
+        val operatorToken = assignment.operator
+        val isPlain = operatorToken.kind == ASSIGN
+        val operator = arithmeticOperator(operatorToken.kind)
+        if (!isPlain && operator == null) {
+            unsupported(assignment.node, "This assignment is")
+            return null
+        }
+        val element = elementTarget(target, isRead = !isPlain)
+        val valueSyntax = assignment.value!!
+        if (isPlain) { // 6.4.2
+            if (element == null) {
+                checkWithoutType(valueSyntax)
+                return null
+            }
+            return expression(valueSyntax, element.type)?.let { Statement.AssignElement(element, it, assignment.node.start) }
+        }
+        // 6.4.4
+        val result = arithmetic(assignment.node, operator!!, operatorToken, element?.let { Operand.Typed(it) }, operand(valueSyntax), valueSyntax)
+        return if (element == null || result == null) null else Statement.UpdateElement(element, operator, result.right, operatorToken.start, assignment.node.start)
+    }
+
+    /**
+     * 代入の対象にする、配列の要素
+     *
+     * @param isRead 代入の前に読むか
+     */
+    private fun elementTarget(target: IndexExpression, isRead: Boolean): Expression.Element? {
+        val receiver = target.receiver!!
+        val value = operand(receiver)?.let { typed(receiver, it) }
+        if (value?.type == Type.STRING) { // 6.4.1
+            target.indices.forEach { checkWithoutType(it!!) }
+            report(target.node, "A String cannot be changed")
+            return null
+        }
+        return element(target, value, if (isRead) listOf("get", "set") else listOf("set"))
+    }
+
+    private tailrec fun withoutParentheses(syntax: ExpressionSyntax): ExpressionSyntax =
+        if (syntax is ParenthesizedExpression) withoutParentheses(syntax.expression!!) else syntax
+
     /** 代入の対象にする変数を探す(6.4.1)。変数でなければ、報告して null を返す */
     private fun target(target: ExpressionSyntax): Local? = when (target) {
         is ParenthesizedExpression -> target(target.expression!!)
         is NameExpression -> lookUp(target)
-        is IndexExpression, is MemberExpression -> {
-            unsupported(target.node, "Assigning to this expression is")
+        is MemberExpression -> {
+            val receiver = if (isSizeOfValue(target)) operand(target.receiver!!) else null
+            if (receiver is Operand.Typed && receiver.expression.type is Type.Array) report(target.node, "The 'size' of an array cannot be changed") // 3.4.6
+            else unsupported(target.node, "Assigning to this expression is")
             null
         }
         else -> throw IllegalArgumentException("${target.node.kind} は代入の対象にならない。構文解析で拒んでいるはず")
@@ -196,8 +241,8 @@ internal class BodyChecker(
 
     /** `=` で代入できるか */
     private fun canAssign(target: ExpressionSyntax, local: Local): Boolean {
-        if (local.isParameter) { // 6.4.1
-            report(target.node, "This is a parameter, and cannot be assigned; copy it to a 'var'")
+        if (local.fixedAs != null) { // 6.4.1
+            report(target.node, "This is ${local.fixedAs}, and cannot be assigned; copy it to a 'var'")
             return false
         }
         if (local.isVar || isFlowUnknown || !flow.mayBeAssigned(local)) return true
@@ -237,6 +282,76 @@ internal class BodyChecker(
     }
 
     // ---- ループ(6.5) ----
+
+    private fun forLoop(syntax: ForLoop): Statement? {
+        // `in` の後の式は、ループに入る前に 1 回だけ評価する。その中の break は、外側のループを指す(6.5.3)
+        val iterable = withoutParentheses(syntax.iterable!!)
+        val range = (iterable as? BinaryExpression)?.takeIf { it.operator!!.kind == RANGE || it.operator!!.kind == RANGE_UNTIL }
+        val bounds = range?.let(::bounds)
+        val array = if (range == null) array(iterable) else null
+        val elementType = if (range == null) (array?.type as Type.Array?)?.element else Type.INT.takeIf { bounds != null }
+        val afterHeader = flow.copy()
+        return loop(syntax.label) { loop ->
+            inScope {
+                val variable = forVariable(syntax.variable!!, elementType)
+                val body = loopBody(loop) { block(syntax.body!!) }
+                endOfIteration(loop)
+                flow = afterHeader.merge(flow).merge(loop.breaks) // 要素がなければ、本体は実行しない
+                val start = syntax.node.start
+                when {
+                    bounds != null -> Statement.ForRange(loop.id, variable, bounds.first, bounds.second, range.operator!!.kind == RANGE, body, start)
+                    array != null -> Statement.ForArray(loop.id, variable, array, body, start)
+                    else -> null
+                }
+            }
+        }
+    }
+
+    /** `for` で回す範囲の両端(5.7.4) */
+    private fun bounds(range: BinaryExpression): Pair<Expression, Expression>? {
+        val left = operand(range.left!!)
+        val right = operand(range.right!!)
+        if (left == null || right == null) return null
+        val from = typed(range.left!!, left)
+        val to = typed(range.right!!, right)
+        if (from == null || to == null) return null
+        if (from.type == Type.INT && to.type == Type.INT) return from to to
+        if (from.type == to.type && from.type != Type.NOTHING) unsupported(range.node, "A range of ${from.type} values is")
+        else cannotApply(range.node, range.operator!!, from.type, to.type)
+        return null
+    }
+
+    /** `for` で回す配列 */
+    private fun array(iterable: ExpressionSyntax): Expression? {
+        val value = operand(iterable)?.let { typed(iterable, it) } ?: return null
+        when {
+            value.type is Type.Array -> return value
+            value.type == Type.STRING || value.type == Type.NOTHING -> unsupported(iterable.node, "A 'for' over a value of the type ${value.type} is")
+            isUnknownFunction("iterator") -> {}
+            else -> report(iterable.node, "A value of the type ${value.type} has no elements for a 'for'")
+        }
+        return null
+    }
+
+    /** @param elementType 分からなければ null */
+    private fun forVariable(syntax: Variable, elementType: Type?): LocalVariable? {
+        val names = syntax.destructuring
+        if (names != null) {
+            unsupported(syntax.node, "Destructuring is")
+            for (each in names) each?.name?.let { declare(it, isVar = false, variable = null, isAssigned = true) }
+            return null
+        }
+        val typeSyntax = syntax.type
+        val declaredType = typeSyntax?.let(::type)
+        if (declaredType != null && elementType != null && declaredType != elementType) {
+            report(typeSyntax.node, "The type of the elements is $elementType, but $declaredType is written here")
+        }
+        val name = syntax.name ?: return null
+        val type = if (typeSyntax == null) elementType else declaredType
+        val variable = type?.let { LocalVariable(name.value as String, it) }
+        declare(name, isVar = false, variable, isAssigned = true, fixedAs = "the variable of a 'for'")
+        return variable
+    }
 
     private fun whileLoop(syntax: WhileLoop): Statement? = loop(syntax.label) { loop ->
         val condition = expression(syntax.condition!!, Type.BOOLEAN)
@@ -453,10 +568,15 @@ internal class BodyChecker(
     }
 
     /** 値を使わない `x++` は `x = x + 1` と同じ */
-    private fun update(increment: Expression.Increment, expression: ExpressionSyntax): Statement {
-        val variable = increment.variable
-        val value = Expression.Arithmetic(increment.operator, Expression.Read(variable), Expression.Int64(1), increment.operatorStart)
-        return Statement.Assign(variable, value, expression.node.start)
+    private fun update(increment: Expression, expression: ExpressionSyntax): Statement = when (increment) {
+        is Expression.Increment -> {
+            val variable = increment.variable
+            val value = Expression.Arithmetic(increment.operator, Expression.Read(variable), Expression.Int64(1), increment.operatorStart)
+            Statement.Assign(variable, value, expression.node.start)
+        }
+        is Expression.IncrementElement ->
+            Statement.UpdateElement(increment.element, increment.operator, Expression.Int64(1), increment.operatorStart, expression.node.start)
+        else -> throw IllegalArgumentException("++ でも -- でもない")
     }
 
     /** 値を使わない文として書けない式か。型が決まらないと分からないものは false */
@@ -511,7 +631,12 @@ internal class BodyChecker(
             isFlowUnknown = true
             return null
         }
+        if (name == "Array" && call.typeArguments.isNotEmpty()) return newArray(call) // 同じ名前の関数には、型引数がないので当てはまらない
         val candidates = functions.named(name)
+        if (name == "Array" && candidates.isEmpty()) {
+            unsupported(call.node, "Creating an array without a type argument is")
+            return null
+        }
         val isPrintln = name == "println"
         if (candidates.isEmpty() && !isPrintln) { // 標準ライブラリの関数かもしれない
             report(call.node, "The function '$name' cannot be found; functions of the standard library other than 'println' are not yet supported")
@@ -573,6 +698,36 @@ internal class BodyChecker(
                 null
             }
         }
+    }
+
+    /** 3.4.4 */
+    private fun newArray(call: CallExpression): Expression? {
+        val typeArgument = call.typeArguments.singleOrNull()
+        if (typeArgument == null) {
+            report(call.node, "'Array' has one type parameter")
+            call.arguments.forEach { checkWithoutType(it!!.expression!!) }
+            return null
+        }
+        if (typeArgument.isStar || typeArgument.variance != null) {
+            report(typeArgument.node, "The element type of a new array cannot be a projection")
+            call.arguments.forEach { checkWithoutType(it!!.expression!!) }
+            return null
+        }
+        val element = elementType(typeArgument)
+        if (element == null) {
+            unsupported(typeArgument.node, "This element type is")
+            return null
+        }
+        val argument = call.arguments.singleOrNull()
+        if (call.arguments.isEmpty() && call.trailingLambda == null) {
+            report(call.node, "This call has no argument for the size of the array")
+            return null
+        }
+        if (argument == null || argument.name != null || argument.isSpread || call.trailingLambda != null) {
+            unsupported(call.node, "Creating an array with anything other than its size is")
+            return null
+        }
+        return expression(argument.expression!!, Type.INT)?.let { Expression.NewArray(Type.Array(element), it, call.node.start) }
     }
 
     /** @param values 誤りのあった引数は null */
@@ -694,6 +849,7 @@ internal class BodyChecker(
             else -> unsupportedExpression(syntax)
         }
         is BinaryExpression -> binary(syntax)
+        is IndexExpression, is MemberExpression -> access(syntax)
         is IfExpression -> conditional(syntax, expectation)?.let { value(syntax, it, expectation) }
         is CallExpression -> call(syntax)?.let { value(syntax, it, expectation) }
         is ReturnExpression -> returnExpression(syntax)?.let { Operand.Typed(it) }
@@ -719,6 +875,55 @@ internal class BodyChecker(
         if (!canRead(syntax, local)) return null
         return local.variable?.let { Operand.Typed(Expression.Read(it)) }
     }
+
+    /** `a[i].size[j]` のような入れ子は、いくらでも深くなるので、再帰せずに内側から順に調べる */
+    private fun access(syntax: ExpressionSyntax): Operand? {
+        val chain = generateSequence(syntax) { receiverOf(it)?.takeIf { inner -> receiverOf(inner) != null } }.toList()
+        val innermost = receiverOf(chain.last())!!
+        chain.firstOrNull { it is MemberExpression && !isSizeOfValue(it) }?.let { return unsupportedExpression(it) }
+        var value = operand(innermost)?.let { typed(innermost, it) }
+        for (expression in chain.asReversed()) {
+            value = if (expression is IndexExpression) element(expression, value) else value?.let { size(expression, it) }
+        }
+        return value?.let { Operand.Typed(it) }
+    }
+
+    private fun receiverOf(syntax: ExpressionSyntax): ExpressionSyntax? = when (syntax) {
+        is IndexExpression -> syntax.receiver
+        is MemberExpression -> syntax.receiver
+        else -> null
+    }
+
+    /** `a.size` の形で、`a` が、対応していないクラスやパッケージの名前ではないか */
+    private fun isSizeOfValue(syntax: MemberExpression): Boolean {
+        val receiver = syntax.receiver
+        return syntax.name?.value == "size" && !syntax.isSafe && receiver !is MemberExpression && (receiver !is NameExpression || scope.find(receiver.name.value as String) != null)
+    }
+
+    private fun size(syntax: ExpressionSyntax, receiver: Expression): Expression? =
+        if (receiver.type is Type.Array) Expression.Size(receiver) else unsupportedExpression(syntax)
+
+    /**
+     * @param receiver 誤りがあれば null。そのときも、添字の中の誤りを探す
+     * @param operators 配列でなければ使う演算子の関数の名前(5.4.5、6.4.1)
+     */
+    private fun element(syntax: IndexExpression, receiver: Expression?, operators: List<String> = listOf("get")): Expression.Element? {
+        val indices = syntax.indices.map { it!! }
+        if (receiver?.type is Type.Array && indices.size == 1) { // 5.4.5
+            return expression(indices[0], Type.INT)?.let { Expression.Element(receiver, it, syntax.node.token(LEFT_BRACKET)!!.start) }
+        }
+        indices.forEach(::checkWithoutType)
+        when {
+            receiver == null || receiver.type !is Type.Array && operators.any(::isUnknownFunction) -> {}
+            receiver.type is Type.Array -> report(syntax.node, "An array takes exactly one index")
+            receiver.type == Type.STRING || receiver.type == Type.NOTHING -> unsupported(syntax.node, "Indexing a value of the type ${receiver.type} is")
+            else -> report(syntax.node, "A value of the type ${receiver.type} has no elements to index")
+        }
+        return null
+    }
+
+    /** [name] という、対応していない関数があるかもしれないか */
+    private fun isUnknownFunction(name: String) = scope.isUnknown(name) || functions.isUnknown(name)
 
     /** `- - - a` や `! ! a` の入れ子は、いくらでも深くなるので、再帰せずに内側から順に計算する */
     private fun prefix(syntax: PrefixExpression): Operand? {
@@ -826,7 +1031,7 @@ internal class BodyChecker(
     /** @param left 型が分からなければ null。そのときは、[right] の整数リテラルが収まるかも分からない */
     private fun arithmetic(
         at: SyntaxNode, operator: ArithmeticOperator, operatorToken: Token, left: Operand.Typed?, right: Operand?, rightSyntax: ExpressionSyntax,
-    ): Expression? {
+    ): Expression.Arithmetic? {
         if (left == null || right == null) return null
         val a = left.expression
         if (a.type == Type.STRING && operator == ArithmeticOperator.PLUS) { // 5.7.2
@@ -841,7 +1046,14 @@ internal class BodyChecker(
         return Expression.Arithmetic(operator, a, b, operatorToken.start)
     }
 
-    private fun increment(at: SyntaxNode, operand: ExpressionSyntax, operatorToken: Token, isPrefix: Boolean): Expression.Increment? {
+    private fun increment(at: SyntaxNode, operand: ExpressionSyntax, operatorToken: Token, isPrefix: Boolean): Expression? {
+        val operator = if (operatorToken.kind == PLUS_PLUS) ArithmeticOperator.PLUS else ArithmeticOperator.MINUS
+        (withoutParentheses(operand) as? IndexExpression)?.let { target ->
+            val element = elementTarget(target, isRead = true) ?: return null
+            if (element.type == Type.INT) return Expression.IncrementElement(element, operator, isPrefix, operatorToken.start)
+            cannotApply(at, operatorToken, element.type)
+            return null
+        }
         val local = target(operand) ?: return null
         if (!canUpdate(operand, local)) return null
         val variable = local.variable ?: return null
@@ -849,7 +1061,6 @@ internal class BodyChecker(
             cannotApply(at, operatorToken, variable.type)
             return null
         }
-        val operator = if (operatorToken.kind == PLUS_PLUS) ArithmeticOperator.PLUS else ArithmeticOperator.MINUS
         return Expression.Increment(variable, operator, isPrefix, operatorToken.start)
     }
 

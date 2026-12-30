@@ -112,7 +112,31 @@ internal class FunctionBody(private val source: SourceText, private val self: Cl
                 expression(statement.expression)
                 if (isReachable) pop(resultKind(statement.expression.type))
             }
+            is Statement.AssignElement -> {
+                val element = statement.element
+                val isComplete = arrayAndIndex(element) { expression(statement.value) }
+                if (!isComplete) return
+                // 添字は、値を評価した後に調べる(6.4.2)
+                val kind = kind(element.type)
+                temporaries {
+                    val value = newSlot(kind)
+                    code.storeLocal(kind, value)
+                    checkIndex(element)
+                    code.loadLocal(kind, value)
+                }
+                code.arrayStore(kind)
+            }
+            is Statement.UpdateElement -> {
+                if (!currentElement(statement.element)) return
+                whilePending(TypeKind.REFERENCE, TypeKind.INT, TypeKind.LONG) { expression(statement.operand) }
+                if (!isReachable) return
+                lineNumber(statement.operatorStart)
+                arithmetic(statement.operator)
+                code.lastore()
+            }
             is Statement.Loop -> loop(statement)
+            is Statement.ForRange -> forRange(statement)
+            is Statement.ForArray -> forArray(statement)
         }
     }
 
@@ -137,6 +161,149 @@ internal class FunctionBody(private val source: SourceText, private val self: Cl
             jump(start)
         }
         bind(end)
+    }
+
+    /** 変数は代入できず、ラムダにはまだ対応していないので、変数の場所をそのまま数えるのに使う */
+    private fun forRange(loop: Statement.ForRange) = temporaries {
+        expression(loop.from)
+        whilePending(TypeKind.LONG) { expression(loop.to) }
+        if (!isReachable) return
+        lineNumber(loop.start)
+        val last = newSlot(TypeKind.LONG)
+        code.lstore(last)
+        scope(listOfNotNull(loop.variable)) {
+            val counter = if (loop.variable != null) {
+                store(loop.variable)
+                slots.getValue(loop.variable).index
+            } else {
+                newSlot(TypeKind.LONG).also { code.lstore(it) }
+            }
+            val end = Target(code.newLabel())
+            fun leaveIf(opcode: Opcode) {
+                code.lload(counter).lload(last).lcmp()
+                branch(opcode, end)
+            }
+            if (loop.isInclusive) leaveIf(Opcode.IFGT)
+            val start = Target(code.newLabel())
+            bind(start)
+            if (!loop.isInclusive) leaveIf(Opcode.IFGE)
+            iteration(loop.id, loop.body, end, loop.start) {
+                // 最後の要素が Int の最大値でも、次の値を計算せずに終わる(6.5.1)。そのため、足し算はあふれない
+                if (loop.isInclusive) leaveIf(Opcode.IFEQ)
+                code.lload(counter).lconst_1().ladd().lstore(counter)
+            }
+            jump(start)
+            bind(end)
+        }
+    }
+
+    private fun forArray(loop: Statement.ForArray) = temporaries {
+        expression(loop.array)
+        if (!isReachable) return
+        lineNumber(loop.start)
+        val array = newSlot(TypeKind.REFERENCE)
+        code.astore(array)
+        val index = newSlot(TypeKind.INT)
+        code.iconst_0().istore(index)
+        val end = Target(code.newLabel())
+        val start = Target(code.newLabel())
+        bind(start)
+        code.iload(index).aload(array).arraylength()
+        branch(Opcode.IF_ICMPGE, end)
+        scope(listOfNotNull(loop.variable)) {
+            if (loop.variable != null) {
+                code.aload(array).iload(index).arrayLoad(kind(loop.variable.type))
+                store(loop.variable)
+            }
+            iteration(loop.id, loop.body, end, loop.start) { code.iinc(index, 1) }
+        }
+        jump(start)
+        bind(end)
+    }
+
+    /** 本体と、次の要素に進むコード [next]。`continue` は [next] に進む */
+    private inline fun iteration(id: LoopId, body: Block, end: Target, start: Int, next: () -> Unit) {
+        val following = Target(code.newLabel())
+        loops[id] = OpenLoop(end, following, pending.size)
+        block(body)
+        bind(following)
+        if (!isReachable) return
+        lineNumber(start)
+        next()
+    }
+
+    // ---- 配列 ----
+
+    /**
+     * 配列と添字(`long`)をスタックに積み、[write] を実行する。
+     *
+     * @return 終わりに届くか
+     */
+    private inline fun arrayAndIndex(element: Expression.Element, write: () -> Unit = {}): Boolean {
+        expression(element.array)
+        whilePending(TypeKind.REFERENCE) { expression(element.index) }
+        if (isReachable) whilePending(TypeKind.REFERENCE, TypeKind.LONG) { write() }
+        return isReachable
+    }
+
+    /** スタックにある配列と `long` の添字を、配列と、範囲を調べた `int` の添字にする。64 ビットのまま調べる(4.8) */
+    private fun checkIndex(element: Expression.Element) = temporaries {
+        lineNumber(element.bracketStart)
+        val index = newSlot(TypeKind.LONG)
+        val length = newSlot(TypeKind.INT)
+        code.lstore(index).dup().arraylength().istore(length)
+        code.lload(index).iload(length).i2l()
+        code.invokestatic(OBJECTS, "checkIndex", MethodTypeDesc.of(CD_long, CD_long, CD_long))
+        code.l2i()
+    }
+
+    /**
+     * 後で代入する `Int` の要素を読む。スタックには、配列、`int` の添字、今の値が順に残る
+     *
+     * @return 終わりに届くか
+     */
+    private fun currentElement(element: Expression.Element): Boolean {
+        if (!arrayAndIndex(element)) return false
+        checkIndex(element)
+        code.dup2().laload()
+        return true
+    }
+
+    /** 3.4.4 */
+    private fun newArray(array: Expression.NewArray) {
+        expression(array.size)
+        if (!isReachable) return
+        lineNumber(array.start)
+        temporaries {
+            val size = newSlot(TypeKind.LONG)
+            code.lstore(size)
+            val isNotNegative = code.newLabel()
+            code.lload(size).lconst_0().lcmp().ifge(isNotNegative)
+            panicWithSize("java.lang.NegativeArraySizeException", "The array size is negative: ", size)
+            code.labelBinding(isNotNegative)
+            val fits = code.newLabel()
+            code.lload(size).loadConstant(Int.MAX_VALUE.toLong()).lcmp().ifle(fits)
+            panicWithSize("java.lang.IllegalArgumentException", "The array size is greater than ${Int.MAX_VALUE}: ", size)
+            code.labelBinding(fits)
+            code.lload(size).l2i()
+        }
+        val element = array.type.element
+        val kind = kind(element)
+        if (kind != TypeKind.REFERENCE) {
+            code.newarray(kind)
+            return
+        }
+        check(element == Type.STRING) { "$element のゼロ値は分からない" }
+        code.anewarray(CD_String).dup().ldc(code.constantPool().stringEntry(""))
+        code.invokestatic(ClassDesc.of("java.util.Arrays"), "fill", MethodTypeDesc.of(CD_void, CD_Object.arrayType(), CD_Object))
+    }
+
+    private fun panicWithSize(exception: String, message: String, size: Int) {
+        val type = ClassDesc.of(exception)
+        code.new_(type).dup().ldc(code.constantPool().stringEntry(message)).lload(size)
+        code.invokestatic(CD_String, "valueOf", MethodTypeDesc.of(CD_String, CD_long))
+        code.invokevirtual(CD_String, "concat", MethodTypeDesc.of(CD_String, CD_String))
+        code.invokespecial(type, INIT_NAME, MethodTypeDesc.of(CD_void, CD_String)).athrow()
     }
 
     // ---- ジャンプ ----
@@ -207,7 +374,8 @@ internal class FunctionBody(private val source: SourceText, private val self: Cl
         when (kind) {
             TypeKind.LONG -> code.lcmp()
             TypeKind.REFERENCE -> { // 5.8.1。equals は、等しければ 0 以外を返す
-                code.invokevirtual(CD_String, "equals", MethodTypeDesc.of(CD_boolean, CD_Object))
+                val owner = if (comparison.left.type == Type.STRING) CD_String else CD_Object // 配列は、同じ配列かどうかを比べる
+                code.invokevirtual(owner, "equals", MethodTypeDesc.of(CD_boolean, CD_Object))
                 branch(if ((comparison.operator == ComparisonOperator.EQUAL) == expected) Opcode.IFNE else Opcode.IFEQ, target)
                 return
             }
@@ -238,11 +406,11 @@ internal class FunctionBody(private val source: SourceText, private val self: Cl
 
     // ---- 式 ----
 
-    /** スタックに [kind] の値が残っている間に、[write] を実行する */
-    private inline fun whilePending(kind: TypeKind, write: () -> Unit) {
-        pending += kind
+    /** スタックに [kinds] の値が残っている間に、[write] を実行する */
+    private inline fun whilePending(vararg kinds: TypeKind, write: () -> Unit) {
+        pending += kinds
         write()
-        pending.removeLast()
+        repeat(kinds.size) { pending.removeLast() }
     }
 
     /** 式の値をスタックに積む。値のない式([Type.UNIT] と [Type.NOTHING])なら、何も積まない */
@@ -281,6 +449,26 @@ internal class FunctionBody(private val source: SourceText, private val self: Cl
                 if (expression.isPrefix) code.dup2()
                 store(expression.variable)
             }
+            is Expression.Element -> {
+                if (!arrayAndIndex(expression)) return
+                checkIndex(expression)
+                code.arrayLoad(kind(expression.type))
+            }
+            is Expression.IncrementElement -> {
+                if (!currentElement(expression.element)) return
+                // 式の値を、配列と添字の下に写しておく
+                if (!expression.isPrefix) code.dup2_x2()
+                code.lconst_1()
+                lineNumber(expression.operatorStart)
+                arithmetic(expression.operator)
+                if (expression.isPrefix) code.dup2_x2()
+                code.lastore()
+            }
+            is Expression.Size -> {
+                expression(expression.array)
+                if (isReachable) code.arraylength().i2l()
+            }
+            is Expression.NewArray -> newArray(expression)
             is Expression.Bool -> code.loadConstant(if (expression.value) 1 else 0)
             is Expression.Compare, is Expression.Logical, is Expression.Not -> {
                 val otherwise = Target(code.newLabel())
@@ -311,7 +499,7 @@ internal class FunctionBody(private val source: SourceText, private val self: Cl
                 whilePending(TypeKind.REFERENCE) { expression(expression.argument) }
                 if (!isReachable) return
                 lineNumber(expression.start)
-                code.invokevirtual(PRINT_STREAM, "println", MethodTypeDesc.of(CD_void, descriptor(expression.argument.type)))
+                code.invokevirtual(PRINT_STREAM, "println", MethodTypeDesc.of(CD_void, if (expression.argument.type is Type.Array) CD_Object else descriptor(expression.argument.type)))
             }
         }
     }
@@ -330,19 +518,18 @@ internal class FunctionBody(private val source: SourceText, private val self: Cl
             return
         }
         // 書いた順に一時変数に入れてから、並べ直す
-        val outerCount = allocated.size
-        val outerNext = nextLocal
-        val temporaries = arrayOfNulls<Pair<TypeKind, Int>>(call.arguments.size)
-        for ((argument, index) in call.arguments.zip(call.parameterIndices)) {
-            expression(argument)
-            if (!isReachable) break
-            val kind = kind(argument.type)
-            val slot = newSlot(kind)
-            code.storeLocal(kind, slot)
-            temporaries[index] = kind to slot
+        temporaries {
+            val values = arrayOfNulls<Pair<TypeKind, Int>>(call.arguments.size)
+            for ((argument, index) in call.arguments.zip(call.parameterIndices)) {
+                expression(argument)
+                if (!isReachable) return
+                val kind = kind(argument.type)
+                val slot = newSlot(kind)
+                code.storeLocal(kind, slot)
+                values[index] = kind to slot
+            }
+            for ((kind, slot) in values.requireNoNulls()) code.loadLocal(kind, slot)
         }
-        if (isReachable) for ((kind, slot) in temporaries.requireNoNulls()) code.loadLocal(kind, slot)
-        nextLocal = endOfSlots(outerCount) ?: outerNext
     }
 
     private fun pop(kind: TypeKind) {
@@ -417,6 +604,17 @@ internal class FunctionBody(private val source: SourceText, private val self: Cl
     /** [allocated] の [from] 番目より後の変数の、場所の終わり。なければ null */
     private fun endOfSlots(from: Int): Int? = allocated.drop(from).maxOfOrNull { slots.getValue(it).end }
 
+    /** [write] の中で [newSlot] が決めた一時変数の場所を、後で空ける。外側の変数に初めて代入していれば、その場所は残す */
+    private inline fun temporaries(write: () -> Unit) {
+        val outerCount = allocated.size
+        val outerNext = nextLocal
+        try {
+            write()
+        } finally { // write の途中で関数から戻ることもある
+            nextLocal = endOfSlots(outerCount) ?: outerNext
+        }
+    }
+
     /** [write] の後で、[variables] の場所を空ける */
     private inline fun scope(variables: List<LocalVariable>, write: () -> Unit) {
         val outerCount = allocated.size
@@ -485,6 +683,7 @@ private fun descriptor(type: Type): ClassDesc = when (type) {
     Type.INT -> CD_long
     Type.BOOLEAN -> CD_boolean
     Type.STRING -> CD_String
+    is Type.Array -> descriptor(type.element).arrayType()
     Type.UNIT, Type.NOTHING -> throw IllegalArgumentException("$type の値はない")
 }
 
