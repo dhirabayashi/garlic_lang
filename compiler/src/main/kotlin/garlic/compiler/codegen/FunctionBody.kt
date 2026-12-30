@@ -19,6 +19,7 @@ import java.lang.constant.ClassDesc
 import java.lang.constant.ConstantDescs.CD_Object
 import java.lang.constant.ConstantDescs.CD_String
 import java.lang.constant.ConstantDescs.CD_boolean
+import java.lang.constant.ConstantDescs.CD_int
 import java.lang.constant.ConstantDescs.CD_long
 import java.lang.constant.ConstantDescs.CD_void
 import java.lang.constant.ConstantDescs.INIT_NAME
@@ -36,14 +37,17 @@ internal class FunctionBody(private val source: SourceText, private val self: Cl
     /**
      * @property start コードの並びで、最初の代入の直後。デバッガには、ここから有効範囲の終わりまで変数を見せる。
      * そのため、`if` の片方の分岐で初めて代入した変数は、もう片方の分岐では代入の前でも見え、無関係な値になる
+     * @property isNarrowed `Int` の値を、JVM の `int` で持つか
      */
-    private class Slot(val index: Int, val end: Int, val start: Label)
+    private class Slot(val index: Int, val end: Int, val start: Label, val isNarrowed: Boolean)
 
     private val slots = HashMap<LocalVariable, Slot>()
 
     /** [slots] にある変数。場所を決めた順に並ぶ */
     private val allocated = ArrayList<LocalVariable>()
     private var nextLocal = 0
+
+    private val ranges = IntRanges()
 
     /** @property isUsed ここに届くジャンプを書いたか */
     private class Target(val label: Label) {
@@ -163,34 +167,45 @@ internal class FunctionBody(private val source: SourceText, private val self: Cl
         bind(end)
     }
 
-    /** 変数は代入できず、ラムダにはまだ対応していないので、変数の場所をそのまま数えるのに使う */
+    /**
+     * 変数は代入できず、ラムダにはまだ対応していないので、変数の場所をそのまま数えるのに使う。
+     * 両端が 32 ビットに収まると分かれば、`int` で数える
+     */
     private fun forRange(loop: Statement.ForRange) = temporaries {
-        expression(loop.from)
-        whilePending(TypeKind.LONG) { expression(loop.to) }
+        val from = ranges.of(loop.from)
+        val to = ranges.of(loop.to)
+        val isNarrow = from != null && to != null
+        val kind = if (isNarrow) TypeKind.INT else TypeKind.LONG
+        val bound: (Expression) -> Unit = if (isNarrow) ::intExpression else ::expression
+        bound(loop.from)
+        whilePending(kind) { bound(loop.to) }
         if (!isReachable) return
         lineNumber(loop.start)
-        val last = newSlot(TypeKind.LONG)
-        code.lstore(last)
+        val last = newSlot(kind)
+        code.storeLocal(kind, last)
         scope(listOfNotNull(loop.variable)) {
-            val counter = if (loop.variable != null) {
-                store(loop.variable)
-                slots.getValue(loop.variable).index
+            val counter = nextLocal
+            code.storeLocal(kind, counter)
+            if (loop.variable != null) {
+                allocate(loop.variable, code.newBoundLabel(), isNarrow)
+                if (from != null && to != null) ranges.declare(loop.variable, from, to, loop.isInclusive)
             } else {
-                newSlot(TypeKind.LONG).also { code.lstore(it) }
+                newSlot(kind)
             }
             val end = Target(code.newLabel())
-            fun leaveIf(opcode: Opcode) {
-                code.lload(counter).lload(last).lcmp()
-                branch(opcode, end)
+            fun leaveIf(ifInt: Opcode, ifLong: Opcode) {
+                code.loadLocal(kind, counter).loadLocal(kind, last)
+                if (!isNarrow) code.lcmp()
+                branch(if (isNarrow) ifInt else ifLong, end)
             }
-            if (loop.isInclusive) leaveIf(Opcode.IFGT)
+            if (loop.isInclusive) leaveIf(Opcode.IF_ICMPGT, Opcode.IFGT)
             val start = Target(code.newLabel())
             bind(start)
-            if (!loop.isInclusive) leaveIf(Opcode.IFGE)
+            if (!loop.isInclusive) leaveIf(Opcode.IF_ICMPGE, Opcode.IFGE)
             iteration(loop.id, loop.body, end, loop.start) {
-                // 最後の要素が Int の最大値でも、次の値を計算せずに終わる(6.5.1)。そのため、足し算はあふれない
-                if (loop.isInclusive) leaveIf(Opcode.IFEQ)
-                code.lload(counter).lconst_1().ladd().lstore(counter)
+                // 最後の要素が型の最大値でも、次の値を計算せずに終わる(6.5.1)。そのため、足し算はあふれない
+                if (loop.isInclusive) leaveIf(Opcode.IF_ICMPEQ, Opcode.IFEQ)
+                if (isNarrow) code.iinc(counter, 1) else code.lload(counter).lconst_1().ladd().lstore(counter)
             }
             jump(start)
             bind(end)
@@ -235,26 +250,37 @@ internal class FunctionBody(private val source: SourceText, private val self: Cl
     // ---- 配列 ----
 
     /**
-     * 配列と添字(`long`)をスタックに積み、[write] を実行する。
+     * 配列と添字([indexKind] の値)をスタックに積み、[write] を実行する。
      *
      * @return 終わりに届くか
      */
     private inline fun arrayAndIndex(element: Expression.Element, write: () -> Unit = {}): Boolean {
         expression(element.array)
-        whilePending(TypeKind.REFERENCE) { expression(element.index) }
-        if (isReachable) whilePending(TypeKind.REFERENCE, TypeKind.LONG) { write() }
+        val kind = indexKind(element)
+        whilePending(TypeKind.REFERENCE) { if (kind == TypeKind.INT) intExpression(element.index) else expression(element.index) }
+        if (isReachable) whilePending(TypeKind.REFERENCE, kind) { write() }
         return isReachable
     }
 
-    /** スタックにある配列と `long` の添字を、配列と、範囲を調べた `int` の添字にする。64 ビットのまま調べる(4.8) */
-    private fun checkIndex(element: Expression.Element) = temporaries {
+    /** 範囲を調べる前の添字の種類。32 ビットに収まると分かる添字だけを `int` にする */
+    private fun indexKind(element: Expression.Element): TypeKind = if (ranges.of(element.index) != null) TypeKind.INT else TypeKind.LONG
+
+    /** [arrayAndIndex] が積んだ添字を、範囲を調べた `int` の添字にする。`long` の添字は、64 ビットのまま調べる(4.8) */
+    private fun checkIndex(element: Expression.Element) {
         lineNumber(element.bracketStart)
-        val index = newSlot(TypeKind.LONG)
-        val length = newSlot(TypeKind.INT)
-        code.lstore(index).dup().arraylength().istore(length)
-        code.lload(index).iload(length).i2l()
-        code.invokestatic(OBJECTS, "checkIndex", MethodTypeDesc.of(CD_long, CD_long, CD_long))
-        code.l2i()
+        if (indexKind(element) == TypeKind.INT) {
+            code.swap().dup_x1().arraylength()
+            code.invokestatic(OBJECTS, "checkIndex", MethodTypeDesc.of(CD_int, CD_int, CD_int))
+            return
+        }
+        temporaries {
+            val index = newSlot(TypeKind.LONG)
+            val length = newSlot(TypeKind.INT)
+            code.lstore(index).dup().arraylength().istore(length)
+            code.lload(index).iload(length).i2l()
+            code.invokestatic(OBJECTS, "checkIndex", MethodTypeDesc.of(CD_long, CD_long, CD_long))
+            code.l2i()
+        }
     }
 
     /**
@@ -504,6 +530,34 @@ internal class FunctionBody(private val source: SourceText, private val self: Cl
         }
     }
 
+    /** [IntRanges.of] で 32 ビットに収まると分かった式の値を、`int` でスタックに積む */
+    private fun intExpression(expression: Expression) {
+        if (!isReachable) return
+        when (expression) {
+            is Expression.Int64 -> code.loadConstant(expression.value.toInt())
+            is Expression.Size -> {
+                expression(expression.array)
+                if (isReachable) code.arraylength()
+            }
+            is Expression.Read -> {
+                val slot = slots.getValue(expression.variable)
+                if (slot.isNarrowed) code.iload(slot.index) else code.lload(slot.index).l2i()
+            }
+            is Expression.Arithmetic -> {
+                intExpression(expression.left)
+                whilePending(TypeKind.INT) { intExpression(expression.right) }
+                if (!isReachable) return
+                when (expression.operator) { // あふれず、0 で割ることもないので、検査しない
+                    ArithmeticOperator.PLUS -> code.iadd()
+                    ArithmeticOperator.MINUS -> code.isub()
+                    ArithmeticOperator.DIVIDE -> code.idiv()
+                    ArithmeticOperator.TIMES, ArithmeticOperator.REMAINDER -> error("${expression.operator} の値の範囲は分からない")
+                }
+            }
+            else -> error("値の範囲が分からない式")
+        }
+    }
+
     /** 引数の値を、関数の引数の順にスタックに積む。評価は、書いた順にする(5.1.1) */
     private fun arguments(call: Expression.Call) {
         val isInOrder = call.parameterIndices.withIndex().all { (i, index) -> i == index }
@@ -572,7 +626,8 @@ internal class FunctionBody(private val source: SourceText, private val self: Cl
     // ---- ローカル変数 ----
 
     private fun load(variable: LocalVariable) {
-        code.loadLocal(kind(variable.type), slots.getValue(variable).index)
+        val slot = slots.getValue(variable)
+        if (slot.isNarrowed) code.iload(slot.index).i2l() else code.loadLocal(kind(variable.type), slot.index)
     }
 
     /** 変数の場所は、最初の代入で決める */
@@ -580,6 +635,7 @@ internal class FunctionBody(private val source: SourceText, private val self: Cl
         val kind = kind(variable.type)
         val slot = slots[variable]
         if (slot != null) {
+            check(!slot.isNarrowed) { "for の変数 '${variable.name}' には代入できない" }
             code.storeLocal(kind, slot.index)
             return
         }
@@ -588,9 +644,9 @@ internal class FunctionBody(private val source: SourceText, private val self: Cl
     }
 
     /** 次の場所を [variable] のものにする */
-    private fun allocate(variable: LocalVariable, start: Label) {
-        val index = newSlot(kind(variable.type))
-        slots[variable] = Slot(index, nextLocal, start)
+    private fun allocate(variable: LocalVariable, start: Label, isNarrowed: Boolean = false) {
+        val index = newSlot(if (isNarrowed) TypeKind.INT else kind(variable.type))
+        slots[variable] = Slot(index, nextLocal, start, isNarrowed)
         allocated += variable
     }
 
@@ -627,7 +683,9 @@ internal class FunctionBody(private val source: SourceText, private val self: Cl
         for (variable in inner.filter { it in ended }) {
             val slot = slots.remove(variable)!!
             // 定数プールに入らない長さの名前は、デバッガに見せない
-            if (variable.name.length <= MAX_CHUNK) code.localVariable(slot.index, variable.name, descriptor(variable.type), slot.start, end)
+            if (variable.name.length <= MAX_CHUNK) {
+                code.localVariable(slot.index, variable.name, if (slot.isNarrowed) CD_int else descriptor(variable.type), slot.start, end)
+            }
         }
         inner.removeAll(ended)
         // 外側で宣言した変数に、この中で初めて代入していれば、その場所は残す

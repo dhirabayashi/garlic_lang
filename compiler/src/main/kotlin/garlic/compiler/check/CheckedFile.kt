@@ -38,8 +38,12 @@ sealed class Type(private val text: String) {
     override fun toString() = text
 }
 
-/** ローカル変数。同じ名前の別の変数もあるので、オブジェクトの同一性で区別する */
-class LocalVariable(val name: String, val type: Type)
+/**
+ * ローカル変数。同じ名前の別の変数もあるので、オブジェクトの同一性で区別する
+ *
+ * @property fixedValue 初期化子のある `val` なら、その初期化子。変数の値は、いつもこの式を評価した結果になる。ほかは null
+ */
+class LocalVariable(val name: String, val type: Type, val fixedValue: Expression? = null)
 
 /** ループの目印。`break` と `continue` の行き先を、オブジェクトの同一性で表す */
 class LoopId

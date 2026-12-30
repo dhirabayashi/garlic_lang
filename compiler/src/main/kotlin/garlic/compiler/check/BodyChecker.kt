@@ -134,7 +134,7 @@ internal class BodyChecker(
             declare(name, isVar = true, variable = null, isAssigned = true)
             return null
         }
-        val variable = (declaredType ?: value?.type)?.let { LocalVariable(name.value as String, it) }
+        val variable = (declaredType ?: value?.type)?.let { LocalVariable(name.value as String, it, fixedValue = value.takeIf { !declaration.isVar }) }
         if (declaration.type == null && initializer == null) { // 報告済みなので、後の使い方は調べない
             declare(name, isVar = true, variable = null, isAssigned = true)
             return null

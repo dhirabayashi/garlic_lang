@@ -985,6 +985,85 @@ class CompilerTest {
         assertEquals(listOf("i", "i", "x", "xs"), names.sorted()) // 一時変数は見せない
     }
 
+    /** 引数が `a: Array<Int>, k: Int` の関数 f の本体を [body] にして、`for` の変数の、JVM での型を返す */
+    private fun loopVariableTypes(body: String): List<String> {
+        val result = compile("fun f(a: Array<Int>, k: Int) {\n$body\n}\nfun main() { }")
+        load(result)
+        val code = ClassFile.of().parse(result.classes.values.single()).methods().first { it.methodName().stringValue() == "f" }.findAttribute(Attributes.code()).get()
+        return code.findAttribute(Attributes.localVariableTable()).get().localVariables()
+            .filter { it.name().stringValue() in setOf("i", "j") }.sortedBy { it.name().stringValue() }.map { it.type().stringValue() }
+    }
+
+    @Test
+    fun `32 ビットに収まると分かる for の変数だけを int にする`() {
+        val narrow = listOf(
+            "0 ..< a.size", "0 .. a.size - 1", "1 ..< a.size", "0 ..< a.size / 2", "-3 .. 3", "0 ..< Array<Int>(3).size", "a.size - 5 ..< a.size",
+            "-2147483648 .. 2147483647", "0 ..< 2147483647", "(0 ..< (a.size))",
+        )
+        for (range in narrow) assertEquals(listOf("I"), loopVariableTypes("for i in $range { println(i) }"), range)
+        val wide = listOf(
+            "0 ..< k", "k ..< a.size", "0 .. 2147483648", "0 ..< 2147483648", "-2147483649 .. 0", "0 ..< a.size + 1", "0 ..< a.size * 2", "0 ..< a.size % 5",
+            "0 ..< a.size / k", "0 ..< a.size / -1", "0 ..< a[0]", "0 ..< -a.size", "9223372036854775806 .. 9223372036854775807",
+        )
+        for (range in wide) assertEquals(listOf("J"), loopVariableTypes("for i in $range { println(i) }"), range)
+        // 変数を通した長さ。値が後で変わる変数は対象にしない
+        assertEquals(listOf("I"), loopVariableTypes("val n = a.size\nfor i in 0 ..< n { println(i) }"))
+        assertEquals(listOf("I"), loopVariableTypes("val n: Int = a.size\nval m = n - 1\nfor i in 0 ..< m { println(i) }"))
+        assertEquals(listOf("J"), loopVariableTypes("var n = a.size\nn = k\nfor i in 0 ..< n { println(i) }"))
+        assertEquals(listOf("J"), loopVariableTypes("val n: Int\nif k > 0 { n = a.size } else { n = k }\nfor i in 0 ..< n { println(i) }"))
+        assertEquals(listOf("J"), loopVariableTypes("val n = k\nfor i in 0 ..< n { println(i) }"))
+        assertEquals(listOf("I", "I"), loopVariableTypes("for i in 0 ..< a.size { for j in i + 1 ..< a.size { println(j) } }"))
+        assertEquals(listOf("J", "J"), loopVariableTypes("for i in 0 ..< k { for j in i + 1 ..< a.size { println(j) } }"))
+        assertEquals(listOf("I", "J"), loopVariableTypes("for i in 0 .. 2147483647 { for j in 0 .. i + 1 { println(j) } }")) // i + 1 は収まらないことがある
+        // 下の端と、定数でない値の引き算(型は i、j の順)
+        assertEquals(listOf("I", "J"), loopVariableTypes("for i in 0 - a.size .. 0 { for j in i - 5 .. 0 { println(j) } }"))
+        assertEquals(listOf("J", "I"), loopVariableTypes("for j in -5 .. 0 { for i in 0 ..< a.size - j { println(i) } }"))
+    }
+
+    @Test
+    fun `int にした for の変数の値`() {
+        assertPrints("2147483646\n2147483647\n", "for i in 2147483646 .. 2147483647 { println(i) }")
+        assertPrints("2147483646\n", "for i in 2147483646 ..< 2147483647 { println(i) }")
+        assertPrints("-2147483648\n", "for i in -2147483648 .. -2147483648 { println(i) }")
+        assertPrints("end\n", "for i in 2147483647 ..< -2147483648 { println(i) }\nfor i in 2147483647 .. -2147483648 { println(i) }\nprintln(\"end\")")
+        // 変数の型は Int のままなので、計算は 64 ビットでする
+        assertPrints("2147483648\n4611686014132420609\n-2147483647\n4294967294\n", "for i in 2147483647 .. 2147483647 { println(i + 1); println(i * i); println(-i); var s = i; s += i; println(s) }")
+        assertPrints("2147483648\n", "for i in -2147483648 .. -2147483648 { println(-i) }")
+        assertPrints("-2147483649\n", "for i in -2147483648 .. -2147483648 { val j = i - 1; println(j) }")
+        // あふれは、ほかの Int と同じく panic する
+        assertPanics("val m = 9223372036854775807\nfor i in 1 .. 2 {\nprintln(m + i) }", 3)
+        // 関数の引数、戻り値、分岐の値、比較にも使える
+        assertFilePrints("1\n12\n1\ntrue\n", "fun f(x: Int, y: Int): Int = x * 10 + y\nfun g(): Int { for i in 1 .. 2 { return i }; return 0 }\nfun main() { println(g()); for i in 2 .. 2 { println(f(y = i, x = i - 1)); println(if i > 1 { i - 1 } else { i }); println(i == 2) } }")
+        assertPrints("3\n2\n", "val a = Array<Int>(7)\nfor i in a.size / 2 ..< a.size / 2 + 1 { println(i) }\nfor i in a.size - 5 .. 2 { println(i) }")
+        assertPrints("-3\n", "for i in -7 / 2 .. -7 / 2 { println(i) }") // 0 に向けて丸める
+        assertPrints("0\n0\n", "while true { for i in 0 .. 0 { println(i); println(1 * (if i == 0 { i } else { break })) }; break }")
+    }
+
+    @Test
+    fun `int の添字も、範囲を調べる`() {
+        val uses = listOf("println(xs[@])", "xs[@] = 1", "xs[@] += 1", "xs[@]++", "println(--xs[@])", "xs[xs[@]] = 0")
+        for (use in uses) {
+            assertPanics(outOfBounds, "val xs = Array<Int>(3)\nfor i in 3 .. 3 {\n${use.replace("@", "i")} }", 3, "Index 3 out of bounds for length 3")
+            assertPanics(outOfBounds, "val xs = Array<Int>(3)\nfor i in 0 .. 0 {\n${use.replace("@", "i - 1")} }", 3, "Index -1 out of bounds for length 3")
+            assertPanics(outOfBounds, "val xs = Array<Int>(3)\nfor i in 0 .. xs.size {\n${use.replace("@", "i + 3")} }", 3, "Index 3 out of bounds for length 3")
+            // 32 ビットの計算ではあふれる添字
+            assertPanics(outOfBounds, "val xs = Array<Int>(3)\nfor i in 2147483647 .. 2147483647 {\n${use.replace("@", "i + i + 2")} }", 3, "4294967296")
+            assertPanics(outOfBounds, "val xs = Array<Int>(3)\nfor i in -2147483648 .. -2147483648 {\n${use.replace("@", "i + i")} }", 3, "-4294967296")
+            // 途中だけがあふれ、結果は 32 ビットに収まる添字
+            assertPanics(outOfBounds, "val xs = Array<Int>(3)\nfor i in 2147483647 .. 2147483647 {\n${use.replace("@", "(i + 1) - 2")} }", 3, "2147483646")
+        }
+        assertPrints("0\n1\n3\n6\n", "val xs = Array<Int>(4)\nfor i in 1 ..< xs.size { xs[i] = xs[i - 1] + i }\nfor x in xs { println(x) }")
+        assertPrints("3\n2\n1\n0\n", "val xs = Array<Int>(4)\nval n = xs.size\nfor i in 0 ..< n { xs[n - 1 - i] = i }\nfor x in xs { println(x) }")
+        assertPrints("1\n0\nb\n", "val xs = Array<Int>(2)\nval s = Array<String>(2)\nfor i in 0 .. 0 { println(xs[i]++ + 1); println(xs[i + 1]); s[i] = \"b\"; println(s[i]) }")
+        // 代入では、右辺を評価した後に添字を調べる(6.4.2)。右辺から外に出ることもある
+        assertPrints("0\nend\n", "val xs = Array<Int>(1)\nfor i in 0 .. 1 { xs[i] = if i == 0 { println(i); 5 } else { break } }\nprintln(\"end\")")
+        // int の値がスタックに残っている間に、外に出る
+        assertPrints("0\n1\n2\nend\n", "var c = 0\nwhile true { for i in 0 ..< Array<Int>(if c == 1 { break } else { 3 }).size { println(i) }; c++ }\nprintln(\"end\")")
+        assertPrints("0\nend\n", "var c = 0\nval xs = Array<Int>(9)\nwhile true { println(xs[3 - Array<Int>(if c == 1 { break } else { 3 }).size]); c++ }\nprintln(\"end\")")
+        // 添字でたどれる深さを超える式も、同じ結果になる
+        assertPrints("7\n", "val xs = Array<Int>(50)\nxs[40] = 7\nfor i in 0 .. 0 { println(xs[i" + " + 1".repeat(40) + "]) }")
+    }
+
     @Test
     fun `8_4 Java から見た配列の引数`() {
         val type = load(compile("fun f(a: Array<Int>, b: Array<Boolean>, c: Array<String>): Array<String> = c\nfun main() { }"))
