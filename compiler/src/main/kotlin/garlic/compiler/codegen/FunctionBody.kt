@@ -33,7 +33,7 @@ import java.lang.constant.MethodTypeDesc
  *
  * @param self 関数のあるクラス
  */
-internal class FunctionBody(private val source: SourceText, private val self: ClassDesc, private val code: CodeBuilder) {
+internal class FunctionBody(private val source: SourceText, private val self: ClassDesc, private val code: CodeBuilder, private val function: CheckedFunction) {
     /**
      * @property start コードの並びで、最初の代入の直後。デバッガには、ここから有効範囲の終わりまで変数を見せる。
      * そのため、`if` の片方の分岐で初めて代入した変数は、もう片方の分岐では代入の前でも見え、無関係な値になる
@@ -47,7 +47,7 @@ internal class FunctionBody(private val source: SourceText, private val self: Cl
     private val allocated = ArrayList<LocalVariable>()
     private var nextLocal = 0
 
-    private val ranges = IntRanges()
+    private val ranges = IntRanges(function.body)
 
     /** @property isUsed ここに届くジャンプを書いたか */
     private class Target(val label: Label) {
@@ -67,9 +67,9 @@ internal class FunctionBody(private val source: SourceText, private val self: Cl
     /** 最後に行番号の表に書いた行 */
     private var currentLine = 0
 
-    fun write(function: CheckedFunction) = scope(function.function.parameters) {
+    fun write() = scope(function.function.parameters) {
         for (parameter in function.function.parameters) allocate(parameter, code.startLabel())
-        if (!function.function.isPrivate) checkArguments(function)
+        if (!function.function.isPrivate) checkArguments()
         block(function.body)
         if (isReachable) {
             check(function.returnType == Type.UNIT || function.body.value != null) { "'${function.function.name}' が値を返さずに終わる" }
@@ -79,7 +79,7 @@ internal class FunctionBody(private val source: SourceText, private val self: Cl
     }
 
     /** Java から null を渡されたら、本体を実行する前に panic する(8.4.9) */
-    private fun checkArguments(function: CheckedFunction) {
+    private fun checkArguments() {
         for (parameter in function.function.parameters) {
             if (kind(parameter.type) != TypeKind.REFERENCE) continue
             lineNumber(function.nameStart)
@@ -106,12 +106,7 @@ internal class FunctionBody(private val source: SourceText, private val self: Cl
         if (!isReachable) return
         lineNumber(statement.start)
         when (statement) {
-            is Statement.Assign -> {
-                expression(statement.value)
-                if (!isReachable) return
-                lineNumber(statement.start)
-                store(statement.variable)
-            }
+            is Statement.Assign -> assign(statement)
             is Statement.Evaluate -> {
                 expression(statement.expression)
                 if (isReachable) pop(resultKind(statement.expression.type))
@@ -144,6 +139,28 @@ internal class FunctionBody(private val source: SourceText, private val self: Cl
         }
     }
 
+    private fun assign(assignment: Statement.Assign) {
+        val variable = assignment.variable
+        val isNarrow = ranges.isNarrow(variable)
+        val step = if (isNarrow) stepOf(variable, assignment.value) else null
+        if (step != null) {
+            step(variable, step)
+            return
+        }
+        if (isNarrow) intExpression(assignment.value) else expression(assignment.value)
+        if (!isReachable) return
+        lineNumber(assignment.start)
+        store(variable, isNarrow)
+    }
+
+    /** `int` で持つ変数に [amount] を足す。結果も 32 ビットに収まると分かっている */
+    private fun step(variable: LocalVariable, amount: Long) {
+        val slot = slots.getValue(variable)
+        check(slot.isNarrowed)
+        if (amount in Short.MIN_VALUE..Short.MAX_VALUE) code.iinc(slot.index, amount.toInt())
+        else code.iload(slot.index).loadConstant(amount.toInt()).iadd().istore(slot.index)
+    }
+
     private fun loop(loop: Statement.Loop) {
         val start = Target(code.newLabel())
         val end = Target(code.newLabel())
@@ -172,9 +189,7 @@ internal class FunctionBody(private val source: SourceText, private val self: Cl
      * 両端が 32 ビットに収まると分かれば、`int` で数える
      */
     private fun forRange(loop: Statement.ForRange) = temporaries {
-        val from = ranges.of(loop.from)
-        val to = ranges.of(loop.to)
-        val isNarrow = from != null && to != null
+        val isNarrow = ranges.of(loop.from) != null && ranges.of(loop.to) != null
         val kind = if (isNarrow) TypeKind.INT else TypeKind.LONG
         val bound: (Expression) -> Unit = if (isNarrow) ::intExpression else ::expression
         bound(loop.from)
@@ -188,7 +203,6 @@ internal class FunctionBody(private val source: SourceText, private val self: Cl
             code.storeLocal(kind, counter)
             if (loop.variable != null) {
                 allocate(loop.variable, code.newBoundLabel(), isNarrow)
-                if (from != null && to != null) ranges.declare(loop.variable, from, to, loop.isInclusive)
             } else {
                 newSlot(kind)
             }
@@ -466,6 +480,11 @@ internal class FunctionBody(private val source: SourceText, private val self: Cl
                     code.invokestatic(MATH, "negateExact", MethodTypeDesc.of(CD_long, CD_long))
                 }
             }
+            is Expression.Increment if ranges.isNarrow(expression.variable) -> {
+                if (!expression.isPrefix) load(expression.variable)
+                step(expression.variable, if (expression.operator == ArithmeticOperator.PLUS) 1 else -1)
+                if (expression.isPrefix) load(expression.variable)
+            }
             is Expression.Increment -> {
                 load(expression.variable)
                 if (!expression.isPrefix) code.dup2()
@@ -630,17 +649,17 @@ internal class FunctionBody(private val source: SourceText, private val self: Cl
         if (slot.isNarrowed) code.iload(slot.index).i2l() else code.loadLocal(kind(variable.type), slot.index)
     }
 
-    /** 変数の場所は、最初の代入で決める */
-    private fun store(variable: LocalVariable) {
-        val kind = kind(variable.type)
+    /** 変数の場所は、最初の代入で決める。[isNarrow] なら、スタックにあるのは `int` */
+    private fun store(variable: LocalVariable, isNarrow: Boolean = false) {
+        val kind = if (isNarrow) TypeKind.INT else kind(variable.type)
         val slot = slots[variable]
         if (slot != null) {
-            check(!slot.isNarrowed) { "for の変数 '${variable.name}' には代入できない" }
+            check(slot.isNarrowed == isNarrow) { "変数 '${variable.name}' の持ち方が、代入によって違う" }
             code.storeLocal(kind, slot.index)
             return
         }
         code.storeLocal(kind, nextLocal)
-        allocate(variable, code.newBoundLabel())
+        allocate(variable, code.newBoundLabel(), isNarrow)
     }
 
     /** 次の場所を [variable] のものにする */

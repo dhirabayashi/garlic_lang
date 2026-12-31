@@ -1065,6 +1065,84 @@ class CompilerTest {
     }
 
     @Test
+    fun `32 ビットに収まると分かる while の変数だけを int にする`() {
+        val narrow = listOf(
+            "var i = 0\nwhile i < a.size { println(a[i]); i++ }",
+            "var i = a.size - 1\nwhile i >= 0 && a[i] > k { i -= 1 }",
+            "var i = a.size\nwhile 0 < i { i = i - 1 }",
+            "val n = a.size - 3\nvar i = 0\nwhile k > 0 && (n > i && k < 9) { if k == 1 { i += 2; continue }; i++; println(i++) }",
+            "var i = 0\nwhile i < a.size { if k == 1 { i++ } else if k == 2 { println(i++) } else { if k == 3 { i++ } } }", // どれか 1 つだけを実行する
+            "var i = 0\nwhile true { while i < a.size { i++ }; i = 0; if k > 0 { break } }",
+            "var i = 0\nwhile i < 2147483647 { i++ }",
+            "var i = 0\nwhile i <= 2147483645 { i += 2 }",
+            "var i = 0\nwhile i > -2147483648 { i -= 1 }",
+            "var i = 0\nwhile i < a.size { while k > 0 { if k == 5 { break } }; i -= -1 }",
+            "var i = 0\nfor x in a { if x > k { i = 3 } }\nprintln(i)", // 足し引きがない
+        )
+        for (body in narrow) assertEquals(listOf("I"), loopVariableTypes(body), body)
+        val wide = listOf(
+            "var i = 0\nwhile i < k { i++ }",
+            "var i = k\nwhile i < a.size { i++ }",
+            "var i = 0\nwhile i < a.size { i = k }",
+            "var i = 0\nwhile i < a.size { i += k }",
+            "var i = 1\nwhile i < a.size { i = i * 2 }",
+            "var i = 0\nwhile i < a.size { i++ }\ni++", // while の外
+            "var i = 0\nwhile i < a.size { i-- }", // 限界の向きが逆
+            "var i = 0\nwhile i < a.size { i++; i -= 2 }",
+            "var i = 0\nwhile i != a.size { i++ }",
+            "var i = 0\nwhile i < a.size || k > 0 { i++ }",
+            "var i = 0\ndo { i++ } while i < a.size",
+            "var i = 0\nwhile i < a.size { while k > 0 { i++ } }", // すぐ外側の while に限界がない
+            "var i = 0\nwhile i < a.size { do { i++ } while k > 0 }",
+            "var i = 0\nwhile i < a.size { for _ in 0 ..< k { i++ } }",
+            "var i = 0\nwhile i < a.size { for x in a { i++ } }",
+            "var i = 0\nwhile i < a.size && a[i++] > 0 { }", // 本体でなく条件の中
+            "var i = 0\nwhile i < a.size { while (if true { i++; false } else { true }) { } }",
+            "var i = 0\nwhile i <= 2147483647 { i++ }",
+            "var i = 0\nwhile i < 2147483647 { i += 2 }",
+            "var i = 0\nwhile i < 2147483647 { i++; i++ }",
+            "var i = 0\nwhile i < a.size { if k > 0 { i++ }; if k < 9 { i++ } }", // 両方を実行することがある
+            "var i = 0\nwhile i < a.size { if k > 0 { i++; if k > 1 { i++ } } else { i-- } }",
+            "var i = 0\nwhile i >= -2147483648 { i-- }",
+            "var i = 0\nwhile i > -5 { i++ }",
+            "var i = 0\nwhile i > -2147483648 { i -= 2 }",
+            "var i = 0\nwhile i < 2147483647 { if k > 0 { i += 2 } else { i++ } }", // 大きいほうの分岐で決まる
+            "var i = 0\nwhile i < 2147483647 { if i++ < k { println(0) } else { i++ } }", // if の条件は、どの分岐でも実行する
+            "var i = 0\nwhile i < 5 { i = 2147483647; i++ }",
+        )
+        for (body in wide) assertEquals(listOf("J"), loopVariableTypes(body), body)
+        // 互いを限界にする変数
+        assertEquals(listOf("I", "I"), loopVariableTypes("var i = 0\nvar j = a.size - 1\nwhile i < j { val x = a[i]; a[i] = a[j]; a[j] = x; i++; j-- }"))
+        assertEquals(listOf("I", "I"), loopVariableTypes("var i = 0\nvar j = a.size - 1\nwhile i < j { if a[i] < k { i++ } else if a[i] > k { j-- } else { i++; j-- } }"))
+        assertEquals(listOf("J", "J"), loopVariableTypes("var i = 0\nvar j = 0\nwhile i < j + 1 { i++; j++ }"))
+        assertEquals(listOf("J", "J"), loopVariableTypes("var i = 0\nvar j = 0\nwhile i <= j { i++; j++ }"))
+        // 挿入ソートの形と、while の変数を使う for
+        assertEquals(listOf("I", "I"), loopVariableTypes("for i in 1 ..< a.size { var j = i - 1; while j >= 0 && a[j] > k { a[j + 1] = a[j]; j -= 1 }; a[j + 1] = k }"))
+        assertEquals(listOf("I", "I"), loopVariableTypes("var j = a.size\nwhile j > 0 { for i in 0 ..< j { println(i) }; j-- }"))
+    }
+
+    @Test
+    fun `int にした while の変数の値`() {
+        assertPrints("2147483646\n2147483647\n2147483648\n", "var i = 2147483645\nwhile i < 2147483647 { i++; println(i) }\nprintln(i + 1)")
+        assertPrints("-2147483648\n-2147483649\n2147483648\n", "var i = -2147483647\nwhile i > -2147483648 { i--; println(i) }\nprintln(i - 1)\nprintln(-i)")
+        assertPrints("0\n2\n2\n4\n4\n", "var i = 0\nwhile i < 3 { println(i++); println(++i); if i == 2 { continue } }\nprintln(i)")
+        assertPrints("5\n4\n1\n", "var i = 5\nwhile i > 1 { println(i--); println(i); i -= 3 }\nprintln(i)")
+        assertPrints("0\n40000\n80000\n-40000\n", "var i = 0\nwhile i < 80000 { println(i); i += 40000 }\nprintln(i)\nwhile i > 0 { i -= 120000 }\nprintln(i)") // 1 命令で足せない大きさ
+        // 初めての代入が分岐の中にある変数
+        assertPrints("4\n5\n", "var i: Int\nif true { i = 4 } else { i = 1 }\nwhile i < 6 { println(i); i++ }")
+        // 条件は毎回調べる。変数のほかの計算は 64 ビットでする
+        assertPrints("3\n4\n", "var a = Array<Int>(9)\nvar i = 0\nwhile i < a.size { if i == 2 { a = Array<Int>(3) }; i++ }\nprintln(i)\nprintln(i + a[0] + 1)")
+        assertPrints("4294967294\n4611686014132420609\n", "var i = 2147483646\nwhile i < 2147483647 { i++; println(i + i); println(i * i) }")
+        // while の外でも足す変数は、32 ビットを超える
+        assertPrints("2147483648\n", "var i = 2147483646\nwhile i < 2147483647 { i++ }\ni++\nprintln(i)")
+        assertPrints("1\n2\n3\n", "val xs = Array<Int>(3)\nxs[0] = 3; xs[1] = 1; xs[2] = 2\nfor i in 1 ..< xs.size { val x = xs[i]; var j = i - 1; while j >= 0 && xs[j] > x { xs[j + 1] = xs[j]; j -= 1 }; xs[j + 1] = x }\nfor x in xs { println(x) }")
+        assertPanics(outOfBounds, "val xs = Array<Int>(2)\nvar i = 0\nwhile i < 9 {\nxs[i] = 1\ni++ }", 4, "Index 2 out of bounds for length 2")
+        assertPanics(outOfBounds, "val xs = Array<Int>(2)\nvar i = 1\nwhile i >= -5 {\nxs[i] += 1\ni-- }", 4, "Index -1 out of bounds for length 2")
+        // int の値がスタックに残っている間に、外に出る
+        assertPrints("1\n", "var i = 0\nwhile i < 5 { i++; i = 3 - Array<Int>(if i == 1 { break } else { 2 }).size }\nprintln(i)")
+    }
+
+    @Test
     fun `8_4 Java から見た配列の引数`() {
         val type = load(compile("fun f(a: Array<Int>, b: Array<Boolean>, c: Array<String>): Array<String> = c\nfun main() { }"))
         val method = type.declaredMethods.single { it.name == "f" }

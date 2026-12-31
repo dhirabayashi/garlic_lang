@@ -56,7 +56,7 @@ internal class FileClass(private val source: SourceText) {
         for (function in functions) {
             val visibility = if (function.function.isPrivate) ClassFile.ACC_PRIVATE else ClassFile.ACC_PUBLIC // 8.4.2
             builder.withMethodBody(function.function.name, descriptor(function.function, function.returnType), visibility or ClassFile.ACC_STATIC) { code ->
-                FunctionBody(source, self, code).write(function)
+                FunctionBody(source, self, code, function).write()
             }
         }
         if (!hasMain) return@build
