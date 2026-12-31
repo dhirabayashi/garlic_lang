@@ -11,7 +11,8 @@ import garlic.compiler.syntax.*
 class Checker private constructor(private val tree: SyntaxTree) {
     private val file = SourceFile(tree.root)
     private val diagnostics = mutableListOf<Diagnostic>()
-    private val functions = Functions(tree, file, diagnostics)
+    private val warnings = mutableListOf<Diagnostic>()
+    private val functions = Functions(tree, file, diagnostics, warnings)
 
     private fun check(): CheckedFile {
         for (node in tree.root.nodes) {
@@ -38,15 +39,17 @@ class Checker private constructor(private val tree: SyntaxTree) {
         diagnostics += unsupportedDiagnostic(at, what)
     }
 
-    /** @property file エラーがあれば、分かった所までの内容 */
-    class Result(val file: CheckedFile, val diagnostics: List<Diagnostic>)
+    /**
+     * @property file エラーがあれば、分かった所までの内容
+     */
+    class Result(val file: CheckedFile, val errors: List<Diagnostic>, val warnings: List<Diagnostic>)
 
     companion object {
         fun check(tree: SyntaxTree): Result {
             require(tree.diagnostics.isEmpty()) { "構文の誤りがある木は検査できない" }
             val checker = Checker(tree)
             val file = checker.check()
-            return Result(file, checker.diagnostics.sortedBy { it.start })
+            return Result(file, checker.diagnostics.sortedBy { it.start }, checker.warnings.sortedBy { it.start })
         }
     }
 }

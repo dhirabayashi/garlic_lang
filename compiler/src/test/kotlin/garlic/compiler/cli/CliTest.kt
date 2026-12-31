@@ -55,6 +55,27 @@ class CliTest {
     }
 
     @Test
+    fun `警告は、エラーと合わせて位置の順に出す`() {
+        val path = write("mixed.grlc", "fun f() {\n    return\n    f()\n}\nfun g() { nope }\nfun h(x: Int) {\n    val x = 1\n}\n")
+        val unreachable = "$path:3:5: warning: This code cannot be reached [UNREACHABLE_CODE]"
+        val (status, lines) = execute("run", path)
+        assertEquals(1, status)
+        assertEquals(unreachable, lines[0])
+        assertTrue(lines[1].startsWith("$path:5:11: error: "), lines[1])
+        assertTrue(lines[2].startsWith("$path:7:9: warning: ") && lines[2].endsWith(" [NAME_SHADOWING]"), lines[2])
+        assertEquals(3, lines.size)
+    }
+
+    @Test
+    fun `使える main 関数がなければ、警告の後にエラーを出して 1 で終わる`() {
+        val path = write("int.grlc", "fun main(): Int = 3\n")
+        val (status, lines) = execute("run", path)
+        assertEquals(1, status)
+        assertTrue(lines[0].startsWith("$path:1:5: warning: ") && lines[0].endsWith(" [NO_MAIN_FUNCTION]"), lines[0])
+        assertEquals(listOf("$path: error: The file has no main function"), lines.drop(1))
+    }
+
+    @Test
     fun `使い方の誤りと読めないファイルは 2 で終わる`() {
         val usage = 2 to listOf("usage: garlic run <file> [<argument>...]")
         assertEquals(usage, execute())
@@ -121,6 +142,8 @@ class CliTest {
         val newline = System.lineSeparator()
         val hello = write("hello.grlc", "fun main() {\n    println(\"Hello\")\n    println(42)\n}\n")
         assertEquals(Triple(0, "Hello${newline}42$newline", ""), process(command, "run", hello, "extra"))
+        val warned = write("warned.grlc", "fun main() {\n    println(1)\n    return\n    println(2)\n}\n")
+        assertEquals(Triple(0, "1$newline", "$warned:4:5: warning: This code cannot be reached [UNREACHABLE_CODE]$newline"), process(command, "run", warned))
         val (status, out, err) = process(command, "run", write("wrong.grlc", "fun main() {\n    println(\"Hello\")\n    42\n}\n"))
         assertEquals(1 to "", status to out)
         assertTrue("wrong.grlc:3:5: error: " in err && err.trim().lines().size == 1, err)

@@ -24,6 +24,7 @@ application {
 }
 
 val casesDir = rootProject.layout.projectDirectory.dir("docs/spec/cases")
+val warningsFile = rootProject.layout.projectDirectory.file("docs/WARNINGS.md")
 
 tasks.test {
     useJUnitPlatform()
@@ -31,4 +32,8 @@ tasks.test {
     // 事例集はテストの入力なので、変わったらテストを実行し直す
     inputs.dir(casesDir).withPropertyName("specCases").withPathSensitivity(PathSensitivity.RELATIVE)
     systemProperty("garlic.cases.dir", casesDir.asFile.path)
+
+    // 警告の一覧が、コンパイラの警告と一致することを確かめる
+    inputs.file(warningsFile).withPropertyName("warningsFile").withPathSensitivity(PathSensitivity.RELATIVE)
+    systemProperty("garlic.warnings.file", warningsFile.asFile.path)
 }

@@ -31,12 +31,8 @@ final class CompileGarlic {
                 Files.write(output.resolve(entry.getKey() + ".class"), entry.getValue());
             }
         }
-        if (diagnostics.isEmpty()) return;
-        for (Diagnostic diagnostic : diagnostics) {
-            int start = diagnostic.getStart();
-            System.err.println(file + ":" + source.lineAt(start) + ":" + source.columnAt(start) + ": error: " + diagnostic.getMessage());
-        }
-        System.exit(1);
+        for (Diagnostic diagnostic : diagnostics) System.err.println(diagnostic.render(source));
+        if (diagnostics.stream().anyMatch(Diagnostic::isError)) System.exit(1);
     }
 
     private static List<Path> list(Path directory, String extension) throws IOException {

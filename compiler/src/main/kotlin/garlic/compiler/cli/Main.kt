@@ -26,7 +26,7 @@ internal inline fun endAfter(action: () -> Int) {
     if (status != 0) exitProcess(status)
 }
 
-/** @param err 使い方の誤りとコンパイルエラーの出力先 */
+/** @param err 使い方の誤り、コンパイルエラー、警告の出力先 */
 internal class Cli(private val err: PrintStream) {
     /**
      * @return 終了コード
@@ -45,9 +45,13 @@ internal class Cli(private val err: PrintStream) {
         val bytes = read(path) ?: return WRONG_USAGE
         val diagnostics = mutableListOf<Diagnostic>()
         val source = SourceText.decode(path, bytes, diagnostics)
-        if (diagnostics.isNotEmpty()) return failure(source, diagnostics)
+        if (diagnostics.isNotEmpty()) {
+            report(source, diagnostics)
+            return FAILURE
+        }
         val result = Compiler.compile(source)
-        if (result.diagnostics.isNotEmpty()) return failure(source, result.diagnostics)
+        report(source, result.diagnostics)
+        if (result.errors.isNotEmpty()) return FAILURE
         if (result.mainClass == null) {
             err.println("$path: error: The file has no main function")
             return FAILURE
@@ -74,13 +78,7 @@ internal class Cli(private val err: PrintStream) {
         return null
     }
 
-    private fun failure(source: SourceText, diagnostics: List<Diagnostic>): Int {
-        for (diagnostic in diagnostics.sortedBy { it.start }) {
-            val line = source.lineAt(diagnostic.start)
-            err.println("${source.path}:$line:${source.columnAt(diagnostic.start)}: error: ${diagnostic.message}")
-        }
-        return FAILURE
-    }
+    private fun report(source: SourceText, diagnostics: List<Diagnostic>) = diagnostics.forEach { err.println(it.render(source)) }
 
     companion object {
         /** コンパイルエラーか、main 関数がない */

@@ -48,7 +48,14 @@ internal class Flow private constructor(val isReachable: Boolean, private val as
  * @property loopDepth 宣言を囲むループの数
  * @property fixedAs 宣言した所でしか値の決まらない変数(6.4.1)なら、何の変数か。エラーに使う
  */
-internal class Local(val isVar: Boolean, val variable: LocalVariable?, val index: Int, val loopDepth: Int, val fixedAs: String? = null)
+internal class Local(val isVar: Boolean, val variable: LocalVariable?, val index: Int, val loopDepth: Int, val fixedAs: String? = null) {
+    val isParameter get() = fixedAs == PARAMETER
+
+    companion object {
+        /** 引数の [fixedAs] */
+        const val PARAMETER = "a parameter"
+    }
+}
 
 /** 名前の有効範囲(6.2.2)。[variables] には、ここで宣言した変数を集める */
 internal class Scope(val parent: Scope?, val variables: MutableList<LocalVariable> = mutableListOf()) {

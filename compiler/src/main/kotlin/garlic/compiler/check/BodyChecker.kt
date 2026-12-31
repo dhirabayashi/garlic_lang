@@ -12,6 +12,7 @@ import java.math.BigInteger
  */
 internal class BodyChecker(
     private val tree: SyntaxTree, private val functions: Functions, private val diagnostics: MutableList<Diagnostic>,
+    private val warnings: MutableList<Diagnostic>,
     private val function: FunctionContext,
 ) {
     private var scope = Scope(parent = null)
@@ -25,6 +26,9 @@ internal class BodyChecker(
 
     /** 対応していない文や式があったか。その中で代入やジャンプをしたかもしれないので、後は代入の有無も、届くかどうかも判定しない */
     private var isFlowUnknown = false
+
+    /** 届かない文として報告した範囲の中か。同じ範囲の文を、重ねて報告しない */
+    private var isInUnreachable = false
 
     /** @param parameters 名前と、それが表す変数 */
     fun check(parameters: List<Pair<Token, LocalVariable>>, body: SyntaxBlock): Block {
@@ -46,7 +50,7 @@ internal class BodyChecker(
     /** 引数の有効範囲は、本体のブロックの外側になる(6.2.2) */
     private fun parameter(name: Token, variable: LocalVariable) {
         // 同じ名前の引数が 2 つあれば、どちらのつもりか分からないので、使い方は調べない
-        val local = Local(isVar = false, variable.takeUnless { name.value in scope.locals }, localCount++, loopDepth = 0, fixedAs = "a parameter")
+        val local = Local(isVar = false, variable.takeUnless { name.value in scope.locals }, localCount++, loopDepth = 0, fixedAs = Local.PARAMETER)
         scope.locals[name.value as String] = local
         flow.declare(local, isAssigned = true)
     }
@@ -67,11 +71,26 @@ internal class BodyChecker(
     private inline fun <T> inScope(check: () -> T): T {
         val outer = scope
         scope = Scope(outer)
-        return check().also { scope = outer }
+        return unreachableRange { check() }.also { scope = outer }
     }
 
-    private fun statements(statements: List<StatementSyntax>): List<Statement> =
+    /** [check] の中で見つけた届かない範囲を、[check] の終わりまでとする */
+    private inline fun <T> unreachableRange(check: () -> T): T {
+        val outer = isInUnreachable
+        return check().also { isInUnreachable = outer }
+    }
+
+    /** [start] の始まりに届かなければ、[end] の終わりまでを報告する(6.1.2) */
+    private fun warnIfUnreachable(start: SyntaxNode, end: SyntaxNode) {
+        if (flow.isReachable || isFlowUnknown || isInUnreachable) return
+        isInUnreachable = true
+        warnings += Diagnostic(start.start, end.end, "This code cannot be reached", Warning.UNREACHABLE_CODE)
+    }
+
+    /** @param last [statements] の後に続く最後の式も含めた、ブロックの最後の文 */
+    private fun statements(statements: List<StatementSyntax>, last: StatementSyntax? = statements.lastOrNull()): List<Statement> =
         statements.mapIndexedNotNull { i, statement ->
+            warnIfUnreachable(statement.node, last!!.node)
             val next = statements.getOrNull(i + 1)
             if (next is ExpressionSyntax && isSplitReturn(statement, next) && hasNoEffect(next)) splitReturn = statement.node
             if (next is ParenthesizedExpression && hasNoEffect(next)) splitCallee = splitCallee(statement, next)
@@ -146,6 +165,10 @@ internal class BodyChecker(
     }
 
     private fun declare(name: Token, isVar: Boolean, variable: LocalVariable?, isAssigned: Boolean, fixedAs: String? = null) {
+        scope.parent?.find(name.value as String)?.let { // 6.2.2
+            val hidden = if (it.isParameter) "a parameter" else "an outer variable"
+            warnings += Diagnostic(name.start, name.end, "The variable '${name.value}' hides $hidden with the same name", Warning.NAME_SHADOWING)
+        }
         val local = Local(isVar, variable, localCount++, loops.size, fixedAs)
         scope.locals[name.value as String] = local
         if (variable != null) scope.variables += variable
@@ -368,8 +391,11 @@ internal class BodyChecker(
 
     private fun doWhileLoop(syntax: DoWhileLoop): Statement? = loop(syntax.label) { loop ->
         inScope { // 本体で宣言した変数は、条件でも使える(6.2.2)
-            val body = loopBody(loop) { Block(statements(syntax.body!!.statements), scope.variables) }
-            val condition = expression(syntax.condition!!, Type.BOOLEAN)
+            val body = loopBody(loop) { unreachableRange { Block(statements(syntax.body!!.statements), scope.variables) } }
+            val condition = unreachableRange {
+                warnIfUnreachable(syntax.condition!!.node, syntax.condition!!.node)
+                expression(syntax.condition!!, Type.BOOLEAN)
+            }
             endOfIteration(loop)
             val end = if (isTrue(syntax.condition!!)) Flow.unreachable() else flow
             flow = end.merge(loop.breaks)
@@ -536,7 +562,8 @@ internal class BodyChecker(
     private fun valueBlock(all: List<StatementSyntax>, node: SyntaxNode, expectation: Expectation): Pair<Block, Type?> = inScope {
         val isStartReachable = flow.isReachable
         val last = all.lastOrNull() as? ExpressionSyntax
-        val statements = statements(if (last == null) all else all.dropLast(1))
+        val statements = statements(if (last == null) all else all.dropLast(1), all.lastOrNull())
+        if (last != null) warnIfUnreachable(last.node, last.node)
         val value = last?.let { blockValue(it, expectation) }
         val valueType = (if (last == null) Type.UNIT else value?.type).takeUnless { it == Type.UNIT && isFlowUnknown }
         // 始まりにも届かないブロックは、どれも Nothing とせずに、値の型を使う。その後の式も、ふつうに検査できる

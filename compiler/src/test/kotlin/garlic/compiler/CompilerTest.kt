@@ -5,6 +5,7 @@ import garlic.compiler.cli.MemoryClassLoader
 import garlic.compiler.codegen.FileClass
 import garlic.compiler.syntax.Parser
 import garlic.compiler.syntax.SourceText
+import garlic.compiler.syntax.Warning
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.PrintStream
@@ -28,7 +29,7 @@ class CompilerTest {
     private fun compile(text: String, path: String = "hello.grlc") = Compiler.compile(SourceText(path, text))
 
     private fun load(result: Compiler.Result): Class<*> {
-        assertEquals(emptyList(), result.diagnostics)
+        assertEquals(emptyList(), result.errors)
         for (bytes in result.classes.values) assertEquals(emptyList(), ClassFile.of().verify(bytes))
         return MemoryClassLoader(result.classes).loadClass(result.mainClass)
     }
@@ -76,7 +77,7 @@ class CompilerTest {
 
     private fun assertFileError(text: String, at: String, message: String) {
         val result = compile(text)
-        val error = result.diagnostics.singleOrNull() ?: throw AssertionError("$text: エラーは 1 つのはず: ${result.diagnostics}")
+        val error = result.errors.singleOrNull() ?: throw AssertionError("$text: エラーは 1 つのはず: ${result.errors}")
         assertEquals(at, text.substring(error.start, error.end), "$text: ${error.message}")
         assertTrue(message in error.message, "$text: ${error.message}")
         assertEquals(emptyMap(), result.classes)
@@ -134,7 +135,7 @@ class CompilerTest {
         assertError("println(1)\n+ 2 * 3", "+ 2 * 3", "put '+' at the end")
         assertError("println(1)\n- 2 == 3", "- 2 == 3", "put '-' at the end")
         for (body in listOf("-1", "println(1); -1")) { // 続ける前の行がない
-            assertEquals("The value of this expression is not used", compile("fun main() {\n$body\n}").diagnostics.single().message)
+            assertEquals("The value of this expression is not used", compile("fun main() {\n$body\n}").errors.single().message)
         }
     }
 
@@ -160,8 +161,6 @@ class CompilerTest {
             "inline fun f() { }" to "inline", "@A fun f() { }" to "@A", "fun f(x: Unit) { }" to "Unit", "fun f(): Nothing { while true { } }" to "Nothing",
             "fun f() = if true { while true { } } else { while true { } }" to "if true { while true { } } else { while true { } }",
         )) assertFileError(declaration, at, "not yet supported")
-        // 仕様書 10.1.1 では警告にするもの
-        for (declaration in listOf("fun main(): Int = 1", "fun main() = 1", "fun main(x: Int) { }")) assertFileError(declaration, "main", "not yet supported")
     }
 
     @Test
@@ -216,7 +215,7 @@ class CompilerTest {
         assertPrints("1\n-1\n", "val a = 1\nprintln(" + "- ".repeat(10_000) + "a)\nprintln(" + "- + ".repeat(10_001) + "1)")
         assertPrints("10000\n", "println(" + List(10_000) { "1" }.joinToString(" + ") + ")")
         val result = compile("fun main() {\nval a = 1\nprintln(" + List(100_000) { "a" }.joinToString(" + ") + ")\n}")
-        assertTrue("too large" in result.diagnostics.single().message)
+        assertTrue("too large" in result.errors.single().message)
     }
 
     @Test
@@ -243,7 +242,7 @@ class CompilerTest {
         assertPrints("\u0001\u00025\u0001\n", "val n = 5\nprintln(\"\\u{1}\\u{2}\$n\\u{1}\")") // StringConcatFactory が使う文字
         assertPanics("val x = 9223372036854775807\nprintln(\"\${x - 1}\")\nprintln(\"\${x}\" +\n  \"\${x + 1}\")", 4, "9223372036854775806\n")
         assertError("println(\"\${nope}\")", "nope", "cannot be found")
-        assertEquals(2, compile("fun main() { println(\"\${nope} \${1 + \"a\"}\") }").diagnostics.size)
+        assertEquals(2, compile("fun main() { println(\"\${nope} \${1 + \"a\"}\") }").errors.size)
         assertError("println(\"\${9223372036854775808}\")", "9223372036854775808", "does not fit in Int")
         assertError("println(\"\${println(1)}\")", "println(1)", "not yet supported")
         assertError("val n = 1\nval x: Int = \"\$n\"", "\"\$n\"", "is String, but Int is expected")
@@ -349,25 +348,25 @@ class CompilerTest {
             "class A" to "A()\nprintln(A)",
             "val f = { x: Int -> x }" to "f(1)\nprintln(f(2) + 1)",
         )) {
-            assertEquals(1, compile("fun main() {\n$statement\n$rest\n}").diagnostics.size, statement)
+            assertEquals(1, compile("fun main() {\n$statement\n$rest\n}").errors.size, statement)
         }
         for (update in listOf("x += 1", "x++", "println(x++)")) assertError("var x: Int\n$update\nprintln(x)", "x", "not been assigned")
         for (operator in listOf("=", "+=")) {
-            val errors = compile("fun main() {\nval x: Int\nnope $operator run { x = 1; 2 }\nprintln(x)\n}").diagnostics
+            val errors = compile("fun main() {\nval x: Int\nnope $operator run { x = 1; 2 }\nprintln(x)\n}").errors
             assertEquals(listOf("The name 'nope' cannot be found", "The function 'run' cannot be found; functions of the standard library other than 'println' are not yet supported"), errors.map { it.message })
         }
-        assertEquals(listOf("a", "b"), compile("fun main() { a += b }").diagnostics.map { it.message.split("'")[1] })
+        assertEquals(listOf("a", "b"), compile("fun main() { a += b }").errors.map { it.message.split("'")[1] })
         assertError("var x = 1; val x = 2; x = 3", "x", "already declared")
         assertError("val x = 1; val x: String = \"a\"; println(x - 1)", "x", "already declared")
         assertError("println(Unit)", "Unit", "not yet supported")
-        assertEquals("The value does not fit in Int", compile("fun main() { val s: String = 9223372036854775808 }").diagnostics.single().message)
+        assertEquals("The value does not fit in Int", compile("fun main() { val s: String = 9223372036854775808 }").errors.single().message)
         assertError("val x: Int\nrun { x = 1 }\nprintln(x)", "run { x = 1 }", "not yet supported")
         for (declaration in listOf("fun f(x: Int = 1): Int = x", "fun <T> f(x: T): T = x", "fun <T> f(x: T, y: Int): T = f", "class f")) {
-            assertEquals(1, compile("$declaration\nfun main() {\nval x: Int = f(1, 2)\nprintln(f())\n}").diagnostics.size, declaration)
+            assertEquals(1, compile("$declaration\nfun main() {\nval x: Int = f(1, 2)\nprintln(f())\n}").errors.size, declaration)
         }
         assertFileError("fun f(x: A): Int = 1\nfun main() {\nval n: Int\nwhile true { f(1) }\nprintln(n + f(\"a\"))\n}", "A", "not yet supported")
         assertFileError("fun <T> f(x: T) { }\nfun main() { val a = f; println(f) }", "f", "not yet supported")
-        assertEquals(1, compile("fun main() { nope = if true { 100000000000000000000 } else { \"a\" } }").diagnostics.size)
+        assertEquals(1, compile("fun main() { nope = if true { 100000000000000000000 } else { \"a\" } }").errors.size)
         assertFileError("val x = 1\nfun main() { println(x) }", "val x = 1", "not yet supported")
     }
 
@@ -503,7 +502,7 @@ class CompilerTest {
     fun `when と、戻り値の型の推論、ジャンプ、ループの中の代入`() {
         assertFilePrints("1\n7\n", "fun f(x: Int) = when x { 0 -> 1; else -> g(x) }\nfun g(x: Int) = x + 2\nfun main() { println(f(0)); println(f(5)) }")
         for (declaration in listOf("fun f(x: Int) = when x { 0 -> 1; else -> f(x - 1) }", "fun f(x: Boolean) = when f(x) { true -> true; false -> false }")) {
-            assertTrue("depends on itself" in compile(declaration).diagnostics.single().message, declaration)
+            assertTrue("depends on itself" in compile(declaration).errors.single().message, declaration)
         }
         assertFileError("fun f(x: Int) = when x { 0 -> return 1; else -> 2 }", "return 1", "return type is inferred")
         assertFileError("fun f(): Unit = when 1 { 1 -> println(1) }", "when 1 { 1 -> println(1) }", "needs an 'else' entry")
@@ -518,7 +517,7 @@ class CompilerTest {
         assertError("val y: Int\nwhen { in (if true { y = 1; 2 } else { y = 2; 3 }) -> println(1) }\nprintln(y)", "in (if true { y = 1; 2 } else { y = 2; 3 })", "needs a 'when' with a subject")
         assertError("val b = 1 == 1\nwhen b { true -> return }\nval s: Int = if b { 1 } else { 2 }\nprintln(s)", "when b { true -> return }", "does not cover 'false'")
         assertFileError("fun f(b: Boolean): Int { when b { true -> return 1 } }", "when b { true -> return 1 }", "does not cover 'false'")
-        val errors = compile("fun main() {\nval b = 1 == 1\nwhen b { true -> return }\nprintln(if b { println(1) } else { println(2) })\n}").diagnostics
+        val errors = compile("fun main() {\nval b = 1 == 1\nwhen b { true -> return }\nprintln(if b { println(1) } else { println(2) })\n}").errors
         assertTrue(errors.none { "Nothing" in it.message }, "$errors")
     }
 
@@ -662,7 +661,7 @@ class CompilerTest {
     fun `6_2_3 ジャンプや条件を通る代入`() {
         val c = "var c = 1\n"
         assertPrints("1\n", "val x: Int\nwhile (if true { x = 1; true } else { x = 2; false }) { break }\nprintln(x)")
-        val lines = compile("fun main() {\n${c}val x: Int\nwhile (if c > 0 {\nx = 1; true } else {\nx = 2; false }) { }\n}").diagnostics
+        val lines = compile("fun main() {\n${c}val x: Int\nwhile (if c > 0 {\nx = 1; true } else {\nx = 2; false }) { }\n}").errors
         assertEquals(2, lines.count { "earlier iteration of the loop" in it.message })
         assertError("${c}val t: Int\nouter@ while c > 0 { while true { t = 1; continue@outer } }", "t", "earlier iteration of the loop")
         assertPrints("1\n", "val t: Int\nouter@ while true { while true { t = 1; break@outer } }\nprintln(t)")
@@ -801,7 +800,7 @@ class CompilerTest {
     @Test
     fun `7_2_5 と 7_4 と 7_5_1 関数の宣言の誤り`() {
         val duplicate = "fun f(x: Int) { }\nfun f(y: Int): Int = 1"
-        assertEquals(duplicate.lastIndexOf("f("), compile(duplicate).diagnostics.single().start)
+        assertEquals(duplicate.lastIndexOf("f("), compile(duplicate).errors.single().start)
         assertFileError("fun f(x: Int, x: String): Int = x + 1", "x", "already declared")
         assertFileError("fun f(x: Int, x: String) { }", "x", "already declared")
         assertFileError("fun f(x: Int)", "fun f(x: Int)", "needs a body")
@@ -816,7 +815,7 @@ class CompilerTest {
         for (word in listOf("infix", "operator")) assertFileError("$word fun plus(x: Int) { }", word, "extension function")
         val parameters = (1..128).joinToString { "x$it: Int" }
         assertFileError("fun f($parameters) { }", "f", "too many parameters")
-        assertEquals(emptyList(), compile("fun f(${(1..127).joinToString { "x$it: Int" }}, y: Boolean) { }").diagnostics)
+        assertEquals(emptyList(), compile("fun f(${(1..127).joinToString { "x$it: Int" }}, y: Boolean) { }").errors)
         val name = "あ".repeat(21_846)
         assertFileError("fun $name() { }", name, "too long")
     }
@@ -825,15 +824,15 @@ class CompilerTest {
     fun `6_1_2 と 5_13 戻り値の誤り`() {
         for (body in listOf("", "println(1)", "if x > 0 { return 1 }", "while x > 0 { return 1 }", "while true { if x > 0 { break }; return 1 }", "x > 0 && return 1".let { "val b = $it" })) {
             val text = "fun f(x: Int): Int { $body }"
-            val error = compile(text).diagnostics.single()
+            val error = compile(text).errors.single()
             assertEquals(text.length - 1 to text.length, error.start to error.end, body)
             assertTrue("reach its end" in error.message, body)
         }
         assertFileError("fun f(): Int {\nreturn\n1\n}", "1", "same line as 'return'")
-        assertEquals(2, compile("fun f(): Int { return; 1 }").diagnostics.size)
+        assertEquals(2, compile("fun f(): Int { return; 1 }").errors.size)
         assertFileError("fun f(x: Int): Int = x\nfun main() {\nval a = f\n(1)\nprintln(a)\n}", "(1)", "to call 'f'")
         assertFileError("fun f(x: Int): Int = x\nfun main() {\nf\n(1)\n}", "(1)", "to call 'f'")
-        assertEquals(2, compile("fun f(x: Int): Int = x\nfun main() { val a = f; (1) }").diagnostics.size)
+        assertEquals(2, compile("fun f(x: Int): Int = x\nfun main() { val a = f; (1) }").errors.size)
         assertFileError("fun f(x: Int): Int = x\nfun main() { println(f) }", "f", "'f' is a function")
         assertFileError("fun g(): Int = 1\nfun f(): Int {\nreturn\ng()\n}", "return", "needs a value of the type Int")
         assertFileError("fun f(): Int { return }", "return", "needs a value of the type Int")
@@ -854,7 +853,7 @@ class CompilerTest {
     fun `3_14 戻り値の型の推論`() {
         assertFilePrints("5\n", "fun main() = println(a())\nfun a() = b() + 1\nfun b() = c(true)\nfun c(x: Boolean) = if x { 4 } else { 3 }")
         assertFileError("fun f(n: Int) = if n <= 1 { 1 } else { n * f(n - 1) }", "f", "write the return type")
-        fun names(text: String) = compile(text).diagnostics.map { text.substring(it.start, it.end) to ("depends on itself" in it.message) }
+        fun names(text: String) = compile(text).errors.map { text.substring(it.start, it.end) to ("depends on itself" in it.message) }
         // 循環に入っていない関数は、報告しない
         assertEquals(listOf("a" to true, "b" to true), names("fun c() = a()\nfun a() = b()\nfun b() = a()\nfun main() { println(c()); println(a() + 1) }"))
         assertEquals(listOf("a" to true), names("fun a() = a() + a()"))
@@ -937,16 +936,16 @@ class CompilerTest {
     fun `大きすぎる関数だけを報告する`() {
         val big = "println(1)\n".repeat(10_000)
         val text = "fun f() {\n$big}\nfun g() { }\nfun h() {\n$big}"
-        assertEquals(listOf("f", "h"), compile(text).diagnostics.map { text.substring(it.start, it.end) })
+        assertEquals(listOf("f", "h"), compile(text).errors.map { text.substring(it.start, it.end) })
         // 128 個の名前と、9 個の引数の型の 512 通りの組み合わせ
         fun methods(count: Int) = (0..<count).joinToString("\n") { i ->
             "fun f${i / 512}(" + (0..<9).joinToString { "p$it: " + if (i shr it and 1 == 0) "Int" else "Boolean" } + ") { }"
         }
         val fits = compile(methods(65_534) + "\nfun g() { }")
         assertEquals("HelloGarlic", MemoryClassLoader(fits.classes).loadClass("HelloGarlic").name) // 数が多いので、ClassFile.verify は使わない
-        assertTrue("The file is too large" in compile(methods(65_536)).diagnostics.single().message)
+        assertTrue("The file is too large" in compile(methods(65_536)).errors.single().message)
         val constants = (0..<5).joinToString("\n") { k -> "fun f$k() {\n" + (1..7_000).joinToString("\n") { "println(${k * 7_000 + it + 1})" } + "\n}" }
-        assertTrue("The file is too large" in compile(constants).diagnostics.single().message)
+        assertTrue("The file is too large" in compile(constants).errors.single().message)
     }
 
     @Test
@@ -968,16 +967,16 @@ class CompilerTest {
     @Test
     fun `ローカル変数が多すぎる main はエラーにする`() {
         val declarations = (1..40_000).joinToString("\n") { "val x$it = 1" }
-        assertTrue("too large" in compile("fun main() {\n$declarations\n}").diagnostics.single().message)
+        assertTrue("too large" in compile("fun main() {\n$declarations\n}").errors.single().message)
     }
 
     @Test
     fun `main は 1 つだけ`() {
         val result = compile("fun main() { }\nfun main() { }")
-        assertEquals(19, result.diagnostics.single().start) // 2 つ目の名前
-        assertTrue("already declared" in result.diagnostics.single().message)
+        assertEquals(19, result.errors.single().start) // 2 つ目の名前
+        assertTrue("already declared" in result.errors.single().message)
         assertNull(compile("").mainClass)
-        assertEquals(emptyList(), compile("").diagnostics)
+        assertEquals(emptyList(), compile("").errors)
     }
 
     @Test
@@ -992,7 +991,7 @@ class CompilerTest {
         val constants = (2..33_001).joinToString("\n") { "println($it)" } // 定数の種類も多すぎる
         val farJumps = "var n = 0\nwhile n < 9 {\n" + "if n >= 0 { n++ }\n".repeat(6_000) + "}"
         for (body in listOf("println(1)\n".repeat(10_000), constants, farJumps)) {
-            assertTrue("too large" in compile("fun main() {\n$body\n}").diagnostics.single().message)
+            assertTrue("too large" in compile("fun main() {\n$body\n}").errors.single().message)
         }
     }
 
@@ -1137,18 +1136,18 @@ class CompilerTest {
         assertError("${xs}xs[0] = nope", "nope", "cannot be found")
         assertError("val a = nope[0]\nprintln(a + 1)\nfor x in a { println(x + 1) }", "nope", "cannot be found")
         // 誤りの後も、残りの部分を調べる
-        for (creation in listOf("Array<*>", "Array<Int, Int>")) assertEquals(2, compile("fun main() { val a = $creation(nope) }").diagnostics.size, creation)
+        for (creation in listOf("Array<*>", "Array<Int, Int>")) assertEquals(2, compile("fun main() { val a = $creation(nope) }").errors.size, creation)
         for (use in listOf("Array<out Int>(@)", "Array<Int, Int>(@)", "nope[0].size[@]")) {
             val index = "if true { x = 1; 1 } else { return }"
-            assertEquals(1, compile("fun main() {\nval x: Int\nval a = ${use.replace("@", index)}\nprintln(x)\n}").diagnostics.size, use)
+            assertEquals(1, compile("fun main() {\nval x: Int\nval a = ${use.replace("@", index)}\nprintln(x)\n}").errors.size, use)
         }
         // 対応していない演算子の関数があれば、それだけを報告する
         for ((operator, use) in listOf("set(i: Int, v: Int) { }" to "n[0] = 1", "get(i: Int): Int = 1" to "println(n[0])", "set(i: Int, v: Int) { }" to "n[0] += 1", "get(i: Int): Int = 1" to "n[0]++")) {
             assertFileError("operator fun Int.$operator\nfun main() { val n = 1; $use }", "Int", "not yet supported")
         }
-        assertEquals(2, compile("operator fun Int.get(i: Int): Int = 1\nfun main() { val n = 1; n[0] = 1 }").diagnostics.size)
+        assertEquals(2, compile("operator fun Int.get(i: Int): Int = 1\nfun main() { val n = 1; n[0] = 1 }").errors.size)
         for (declaration in listOf("fun main(args: Array<String>): Int = 1", "fun main(args: Array<String>) { }\nfun main() { }")) assertFileError(declaration, "Array<String>", "not yet supported")
-        assertTrue(compile("fun main() {\n${xs}println(xs" + "[0]".repeat(20_000) + ")\n}").diagnostics.size == 1)
+        assertTrue(compile("fun main() {\n${xs}println(xs" + "[0]".repeat(20_000) + ")\n}").errors.size == 1)
     }
 
     @Test
@@ -1444,7 +1443,15 @@ class CompilerTest {
         "06-statements/order-of-an-assignment", "06-statements/index-is-checked-after-the-value", "06-statements/compound-assignment-evaluates-the-target-once",
         "06-statements/range-bounds-are-evaluated-once", "06-statements/local-variable-assigned-later",
         "06-statements/variables-of-if-initializers", "06-statements/labeled-break-and-continue", "06-statements/jumps-in-a-when", "06-statements/val-assigned-on-every-path",
-        "10-program-execution/main-without-a-parameter", "10-program-execution/main-with-an-expression-body",
+        "10-program-execution/a-file-without-a-main-function", "10-program-execution/main-without-a-parameter", "10-program-execution/main-with-an-expression-body",
+    )
+
+    /** 仕様書の規則に合う警告と、その行。ほかの事例では、警告は出ない */
+    private val expectedWarnings = mapOf(
+        "05-expressions/initializer-uses-the-outer-variable" to listOf(Warning.NAME_SHADOWING to 2),
+        "06-statements/unreachable-statement" to listOf(Warning.UNREACHABLE_CODE to 3),
+        "06-statements/hiding" to listOf(Warning.NAME_SHADOWING to 2, Warning.NAME_SHADOWING to 9),
+        "10-program-execution/a-file-without-a-main-function" to listOf(Warning.NO_MAIN_FUNCTION to 1),
     )
 
     /**
@@ -1454,21 +1461,23 @@ class CompilerTest {
     @Test
     fun `対応済みの事例を実行し、対応していない事例は拒む`() {
         val supported = mutableSetOf<String>()
+        val warnings = mutableMapOf<String, List<Pair<Warning, Int>>>()
         for (case in CaseReader.readAll()) {
             if (case.javaBefore.isNotEmpty() || case.javaAfter.isNotEmpty()) continue
             val expected = case.garlic.expected
             val source = SourceText(case.garlic.path, case.garlic.text)
             val result = Compiler.compile(source)
             if (expected.errors.isNotEmpty()) {
-                assertTrue(result.diagnostics.isNotEmpty(), case.id)
+                assertTrue(result.errors.isNotEmpty(), case.id)
                 val isSyntax = Parser.parseFile(source).diagnostics.isNotEmpty() // FileCasesTest で調べる
-                if (isSyntax || result.diagnostics.any { "not yet supported" in it.message }) continue
+                if (isSyntax || result.errors.any { "not yet supported" in it.message }) continue
                 supported += case.id
                 // 複数の行にまたがるエラーは、そのうちの 1 行に印があればよい
-                val lines = result.diagnostics.map { source.lineAt(it.start)..source.lineAt(it.end - 1) }
+                val lines = result.errors.map { source.lineAt(it.start)..source.lineAt(it.end - 1) }
                 assertTrue(lines.all { range -> range.any { it in expected.errors } } && expected.errors.all { line -> lines.any { line in it } }, "${case.id}: $lines")
-            } else if (result.diagnostics.isEmpty() && result.classes.isNotEmpty()) {
+            } else if (result.errors.isEmpty() && result.classes.isNotEmpty()) {
                 supported += case.id
+                if (result.warnings.isNotEmpty()) warnings[case.id] = result.warnings.map { it.warning!! to source.lineAt(it.start) }
                 if (result.mainClass == null) continue
                 val (output, panic) = execute(result)
                 assertEquals(expected.prints.toSortedMap().values.flatten(), output.lines().dropLast(1), case.id)
@@ -1476,5 +1485,6 @@ class CompilerTest {
             }
         }
         assertEquals(supportedCases, supported)
+        assertEquals(expectedWarnings, warnings)
     }
 }

@@ -1,13 +1,16 @@
 package garlic.compiler.check
 
 import garlic.compiler.syntax.*
+import java.util.TreeSet
 
 /**
  * ファイルのトップレベル関数を集め、本体を検査する。
  *
  * 本体の検査は [BodyChecker] に任せる。戻り値の型を推論する関数は、それを呼び出す本体より先に検査する。
  */
-internal class Functions(private val tree: SyntaxTree, private val file: SourceFile, private val diagnostics: MutableList<Diagnostic>) {
+internal class Functions(
+    private val tree: SyntaxTree, private val file: SourceFile, private val diagnostics: MutableList<Diagnostic>, private val warnings: MutableList<Diagnostic>,
+) {
     /**
      * 呼び出しの候補になる関数
      *
@@ -26,6 +29,9 @@ internal class Functions(private val tree: SyntaxTree, private val file: SourceF
         /** 検査の後で決まる。誤りがあって決まらなければ null */
         var returnType: Type? = declaredType
         var result: CheckedFunction? = null
+
+        /** 本体の警告。誤りが見つかれば、的外れになりうるので出さない */
+        var warnings: List<Diagnostic> = emptyList()
     }
 
     private val declared = ArrayList<Declared>()
@@ -130,10 +136,30 @@ internal class Functions(private val tree: SyntaxTree, private val file: SourceF
         val main = functions.firstOrNull { it.function.name == "main" && it.function.parameters.isEmpty() && it.returnType == Type.UNIT }
         val others = declared.filter { it.function.name == "main" }
         if (main == null && "main" !in unknownNames && others.isNotEmpty() && others.all { it.returnType != null && it.result != null }) {
-            // 10.1.1 では警告にする。警告を出す仕組みができるまでは、対応していないものとして拒む(docs/PLAN.md の決定)
-            unsupported(others.first().syntax.name!!, "A file whose only 'main' has parameters or a return type other than Unit is")
+            for (other in others) other.warnings += notMainWarning(other)
         }
+        addWarnings()
         return CheckedFile(functions, main)
+    }
+
+    /** 誤りのない関数の警告だけを加える。循環などの誤りは本体の後で見つかるので、すべての検査の後に呼ぶ */
+    private fun addWarnings() {
+        val errors = diagnostics.mapTo(TreeSet()) { it.start }
+        for (function in declared) {
+            val node = function.syntax.node
+            val firstError = errors.ceiling(node.start)
+            if (firstError == null || firstError >= node.end) warnings += function.warnings
+        }
+    }
+
+    /** 10.1.1。満たしていない条件も伝える */
+    private fun notMainWarning(other: Declared): Diagnostic {
+        val name = other.syntax.name!!
+        val reasons = listOfNotNull(
+            "its parameters must be none, or one of the type Array<String>".takeIf { other.function.parameters.isNotEmpty() },
+            "its return type must be Unit or Result<Unit, E>, not ${other.returnType}".takeIf { other.returnType != Type.UNIT },
+        )
+        return Diagnostic(name.start, name.end, "The program cannot be started with this 'main': ${reasons.joinToString("; ")}", Warning.NO_MAIN_FUNCTION)
     }
 
     /** 検査中の本体が、まだ推論していない [called] の型を必要とした */
@@ -215,7 +241,8 @@ internal class Functions(private val tree: SyntaxTree, private val file: SourceF
     private fun check(target: Declared) {
         val syntax = target.syntax
         val parameters = syntax.parameters.map { it!!.name!! }.zip(target.function.parameters)
-        val checker = BodyChecker(tree, this, diagnostics, FunctionContext(target.function.name, target.declaredType))
+        val bodyWarnings = mutableListOf<Diagnostic>()
+        val checker = BodyChecker(tree, this, diagnostics, bodyWarnings, FunctionContext(target.function.name, target.declaredType))
         val before = diagnostics.size
         val body = syntax.body
         val expression = syntax.expression
@@ -227,6 +254,7 @@ internal class Functions(private val tree: SyntaxTree, private val file: SourceF
         }
         val returnType = target.returnType
         if (block == null || returnType == null || diagnostics.size > before) return
+        target.warnings = bodyWarnings
         val name = syntax.name!!
         target.result = CheckedFunction(target.function, returnType, block, name.start, name.end, end = body?.let { it.node.end - 1 })
     }
