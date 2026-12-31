@@ -76,10 +76,12 @@ In the arguments of the superclass, the property initializers, and the `init` bl
 
 ## 5.3 String templates
 
-The value of a string literal with templates is the concatenation of its parts. Each template expression is evaluated from left to right, and its value `v` is converted to a string as follows:
+The value of a string literal with templates is the concatenation of its parts. The template expressions are evaluated from left to right. The value `v` of each is converted to a string immediately, before the next template expression is evaluated, as follows:
 
 - `null` is converted to `"null"`.
 - Any other value is converted by `v.toString()`. For a primitive type, the result is the same as for its boxed type.
+
+Therefore, if evaluating a later template expression changes the object that an earlier one denotes, the result does not show the change. `"${a}${f()}"` has the same value as `"" + a + f()` ([5.7.2](#572-string-concatenation)).
 
 The type of a template expression can be any type, including a nullable one. An implementation SHOULD warn if it is an array type, because the result does not show the elements.
 
@@ -694,6 +696,7 @@ There is no equivalent of Kotlin's `KClass`.
 | cast that can never succeed | warning | compile-time error |
 | `===` on numbers | deprecated, or a warning | compile-time error |
 | callable references adapted to the expected type | yes | no |
+| when the values in a string template are converted to strings | after all of them have been evaluated, with the default settings on the JVM | each before the next is evaluated |
 | `T::class` | `KClass<T>` | `java.lang.Class<T>` |
 | `return` inside a lambda in the expression body of a function without a declared return type, as in `fun f() = run { return 1 }` | permitted if the type can be inferred from other values | compile-time error |
 | suffix after an unparenthesized `if` or `when` | permitted | compile-time error ([2.6.7](02-syntax.md#267-primary-expressions)) |

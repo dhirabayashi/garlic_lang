@@ -587,6 +587,32 @@ fun main() {
 }
 ```
 
+### template-values-are-converted-immediately
+
+Section: [5.3](../05-expressions.md#53-string-templates), and [5.7.2](../05-expressions.md#572-string-concatenation).
+
+```kotlin
+class Counter(var n: Int) {
+    override fun toString(): String = "$n"
+
+    fun next(): Int {
+        n++
+        return n
+    }
+}
+
+fun main() {
+    val a = Counter(1)
+    println("${a} ${a.next()} ${a}")   // prints: 1 2 2
+    val b = Counter(1)
+    println("" + b + " " + b.next())   // prints: 1 2
+    val c = Counter(1)
+    var s = "c="
+    s += "${c} ${c.next()}"
+    println(s)                         // prints: c=1 2
+}
+```
+
 ### template-of-an-array
 
 Section: [5.3](../05-expressions.md#53-string-templates). An implementation should warn. The text of the result is not specified here.

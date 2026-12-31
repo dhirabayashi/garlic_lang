@@ -271,7 +271,9 @@ private class VariableUses(body: Block) {
     private fun expression(expression: Expression, place: Place) {
         when (expression) {
             is Expression.Text, is Expression.Int64, is Expression.Bool, is Expression.Read, is Expression.Jump -> {}
+            is Expression.Template -> push(place, *expression.parts.toTypedArray())
             is Expression.Arithmetic -> push(place, expression.left, expression.right)
+            is Expression.Concatenation -> push(place, expression.left, expression.right)
             is Expression.Negate -> push(place, expression.operand)
             is Expression.Increment -> {
                 val amount = if (expression.operator == ArithmeticOperator.PLUS) 1L else -1L

@@ -16,6 +16,8 @@ import java.lang.classfile.Label
 import java.lang.classfile.Opcode
 import java.lang.classfile.TypeKind
 import java.lang.constant.ClassDesc
+import java.lang.constant.ConstantDesc
+import java.lang.constant.ConstantDescs
 import java.lang.constant.ConstantDescs.CD_Object
 import java.lang.constant.ConstantDescs.CD_String
 import java.lang.constant.ConstantDescs.CD_boolean
@@ -24,6 +26,8 @@ import java.lang.constant.ConstantDescs.CD_long
 import java.lang.constant.ConstantDescs.CD_void
 import java.lang.constant.ConstantDescs.INIT_NAME
 import java.lang.constant.ConstantDescs.MTD_void
+import java.lang.constant.DirectMethodHandleDesc
+import java.lang.constant.DynamicCallSiteDesc
 import java.lang.constant.MethodTypeDesc
 
 /**
@@ -127,6 +131,11 @@ internal class FunctionBody(private val source: SourceText, private val self: Cl
             }
             is Statement.UpdateElement -> {
                 if (!currentElement(statement.element)) return
+                if (statement.element.type == Type.STRING) {
+                    whilePending(TypeKind.REFERENCE, TypeKind.INT) { concatenate(statement.operand, statement.operatorStart, isAppending = true) }
+                    if (isReachable) code.aastore()
+                    return
+                }
                 whilePending(TypeKind.REFERENCE, TypeKind.INT, TypeKind.LONG) { expression(statement.operand) }
                 if (!isReachable) return
                 lineNumber(statement.operatorStart)
@@ -298,14 +307,14 @@ internal class FunctionBody(private val source: SourceText, private val self: Cl
     }
 
     /**
-     * 後で代入する `Int` の要素を読む。スタックには、配列、`int` の添字、今の値が順に残る
+     * 後で代入する要素を読む。スタックには、配列、`int` の添字、今の値が順に残る
      *
      * @return 終わりに届くか
      */
     private fun currentElement(element: Expression.Element): Boolean {
         if (!arrayAndIndex(element)) return false
         checkIndex(element)
-        code.dup2().laload()
+        code.dup2().arrayLoad(kind(element.type))
         return true
     }
 
@@ -471,6 +480,8 @@ internal class FunctionBody(private val source: SourceText, private val self: Cl
                     arithmetic(operation.operator)
                 }
             }
+            is Expression.Template -> concatenate(expression, expression.start)
+            is Expression.Concatenation -> concatenate(expression, expression.operatorStart)
             is Expression.Negate -> {
                 val chain = generateSequence(expression) { it.operand as? Expression.Negate }.toList()
                 expression(chain.last().operand)
@@ -575,6 +586,96 @@ internal class FunctionBody(private val source: SourceText, private val self: Cl
             }
             else -> error("値の範囲が分からない式")
         }
+    }
+
+    /**
+     * [expression] を文字列に変えた値を、スタックに積む(5.3、5.7.2)。
+     *
+     * 値は、評価するたびに文字列に変える規則だが、今ある型の値の文字列は後から変わらないので、まとめて変える。
+     * 中身の変わる値(クラスなど)に対応するときは、次の式を評価する前に変えること
+     *
+     * @param isAppending スタックにある `String` の後につなぐか
+     */
+    private fun concatenate(expression: Expression, start: Int, isAppending: Boolean = false) {
+        val outerPending = pending.size
+        val recipe = StringBuilder() // StringConcatFactory に渡す形。引数の入る所は ARGUMENT で表す
+        val types = ArrayList<ClassDesc>()
+        fun argument(type: ClassDesc) {
+            recipe.append(ARGUMENT)
+            types += type
+            pending += TypeKind.from(type)
+        }
+        /** ここまでを 1 つの文字列にして、スタックに積む */
+        fun join() {
+            lineNumber(start)
+            when {
+                types.isEmpty() -> loadString(recipe.toString())
+                recipe.length > 1 -> {
+                    val constant: Any = recipe.toString() // Kotlin の String は、ConstantDesc の部分型とみなされない
+                    code.invokedynamic(DynamicCallSiteDesc.of(CONCAT, "makeConcatWithConstants", MethodTypeDesc.of(CD_String, types), constant as ConstantDesc))
+                }
+                types[0] != CD_String -> code.invokestatic(CD_String, "valueOf", MethodTypeDesc.of(CD_String, types[0]))
+            }
+            while (pending.size > outerPending) pending.removeLast()
+            recipe.clear()
+            types.clear()
+        }
+        if (isAppending) argument(CD_String)
+        for (part in partsOf(expression)) {
+            val text = (part as? Expression.Text)?.value
+            if (text != null && recipe.length + text.length <= MAX_RECIPE && text.none { it == ARGUMENT || it == CONSTANT }) {
+                recipe.append(text)
+                continue
+            }
+            if (types.sumOf { TypeKind.from(it).slotSize() } + 2 > MAX_CONCAT_SLOTS) {
+                join()
+                argument(CD_String)
+            }
+            if (text != null) loadString(text) else expression(part)
+            if (!isReachable) break
+            argument(if (text != null) CD_String else if (part.type is Type.Array) CD_Object else descriptor(part.type))
+        }
+        if (isReachable) join()
+        while (pending.size > outerPending) pending.removeLast()
+    }
+
+    /** つなぐ値を、評価する順に並べる。続いた定数は、1 つの [Expression.Text] にする。入れ子はいくらでも深くなるので、再帰しない */
+    private fun partsOf(expression: Expression): List<Expression> {
+        val parts = ArrayList<Expression>()
+        val constant = StringBuilder()
+        fun endConstant() {
+            if (constant.isNotEmpty()) parts += Expression.Text(constant.toString())
+            constant.clear()
+        }
+        val rest = arrayListOf(expression)
+        while (rest.isNotEmpty()) {
+            when (val next = rest.removeLast()) {
+                is Expression.Template -> rest += next.parts.asReversed()
+                is Expression.Concatenation -> {
+                    rest += next.right
+                    rest += next.left
+                }
+                else -> {
+                    val text = constantText(next)
+                    if (text != null) {
+                        constant.append(text)
+                    } else {
+                        endConstant()
+                        parts += next
+                    }
+                }
+            }
+        }
+        endConstant()
+        return parts
+    }
+
+    /** コンパイル時に分かる値なら、文字列に変えたもの */
+    private fun constantText(expression: Expression): String? = when (expression) {
+        is Expression.Text -> expression.value
+        is Expression.Int64 -> expression.value.toString()
+        is Expression.Bool -> expression.value.toString()
+        else -> null
     }
 
     /** 引数の値を、関数の引数の順にスタックに積む。評価は、書いた順にする(5.1.1) */
@@ -748,6 +849,19 @@ internal class FunctionBody(private val source: SourceText, private val self: Cl
         /** クラスファイルの中では、UTF-16 の 1 単位が最大で 3 バイトになる */
         const val MAX_CHUNK = 65535 / 3
 
+        /** [StringConcatFactory][java.lang.invoke.StringConcatFactory] の形の中で、引数と定数の入る所を表す文字 */
+        const val ARGUMENT = '\u0001'
+        const val CONSTANT = '\u0002'
+
+        /** StringConcatFactory が 1 回に受け取る引数の上限。`long` は 2 つ分に数える */
+        const val MAX_CONCAT_SLOTS = 200
+
+        /** 形も文字列の定数なので、引数を表す文字の分を残しておく */
+        const val MAX_RECIPE = MAX_CHUNK - MAX_CONCAT_SLOTS
+
+        val CONCAT: DirectMethodHandleDesc = ConstantDescs.ofCallsiteBootstrap(
+            ClassDesc.of("java.lang.invoke.StringConcatFactory"), "makeConcatWithConstants", ConstantDescs.CD_CallSite, CD_String, CD_Object.arrayType(),
+        )
         val OBJECTS: ClassDesc = ClassDesc.of("java.util.Objects")
         val MATH: ClassDesc = ClassDesc.of("java.lang.Math")
         val SYSTEM: ClassDesc = ClassDesc.of("java.lang.System")

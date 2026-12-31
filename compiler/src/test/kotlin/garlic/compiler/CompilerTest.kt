@@ -11,6 +11,7 @@ import java.io.PrintStream
 import java.lang.classfile.Attributes
 import java.lang.classfile.ClassFile
 import java.lang.classfile.attribute.CodeAttribute
+import java.lang.classfile.instruction.InvokeDynamicInstruction
 import java.lang.classfile.instruction.InvokeInstruction
 import java.lang.classfile.instruction.NewObjectInstruction
 import java.lang.reflect.InvocationTargetException
@@ -151,7 +152,7 @@ class CompilerTest {
             "val xs = Array<Int?>(3)" to "Int?", "val xs = Array<Int>(3) { it }" to "Array<Int>(3) { it }", "val xs: Array<Int> = Array(3)" to "Array(3)",
             "val xs = Array<Int>(3); println(xs.indices)" to "xs.indices", "val xs = Array<Int>(3); println(xs.size.a)" to "xs.size.a", "val xs = Array<Int>(3); println(xs?.size)" to "xs?.size",
         )) assertError(statement, target, "not yet supported")
-        for (argument in listOf("\"\$x\"", "1n", "1.0", "'a'", "null", "\"a\" < \"b\"", "true < false", "1 === 2", "1 &+ 2", "1 and 2", "\"a\" + 1", "f()", "main()", "println(1)", "if true { 1 } else { \"a\" }", "if true { } else { }")) assertError("println($argument)", argument, "not yet supported")
+        for (argument in listOf("1n", "1.0", "'a'", "null", "\"a\" < \"b\"", "true < false", "1 === 2", "1 &+ 2", "1 and 2", "f()", "main()", "println(1)", "if true { 1 } else { \"a\" }", "if true { } else { }")) assertError("println($argument)", argument, "not yet supported")
         for (declaration in listOf("val x = 1", "class A", "test \"a\" { }", "package a", "import a.b", "@file:A")) assertFileError(declaration, declaration, "not yet supported")
         for ((declaration, at) in listOf(
             "fun main(args: Array<String>) { }" to "Array<String>", "fun <T> f() { }" to "f", "fun A.f() { }" to "A", "infix fun A.f(x: Int) { }" to "A",
@@ -227,6 +228,97 @@ class CompilerTest {
         assertError("println(-\"a\")", "-\"a\"", "'-' cannot be applied to String")
         assertError("var s = \"a\"\ns++", "s++", "'++' cannot be applied to String")
         assertError("var s = \"a\"\ns *= 2", "s *= 2", "'*=' cannot be applied to String and Int")
+    }
+
+    @Test
+    fun `5_3 文字列テンプレート`() {
+        assertPrints("n=5 s=a b=true\n3 -3\n", "val n = 5\nval s = \"a\"\nval b = true\nprintln(\"n=\$n s=\$s b=\$b\")\nprintln(\"\${1 + 2} \${-(n - 2)}\")")
+        assertPrints("5\ntrue\na\n9223372036854775807\n\n", "val n = 5\nprintln(\"\$n\")\nprintln(\"\${n == 5}\")\nval s = \"a\"\nprintln(\"\$s\")\nprintln(\"\${9223372036854775807}\")\nprintln(\"\${\"\"}\")")
+        assertPrints("a[b5]\n5\$n\n", "val n = 5\nprintln(\"a\${\"[\${\"b\$n\"}]\"}\")\nprintln(\"\$n\\\$n\")")
+        assertPrints("a\\n5\n6\"\n", "val n = 5\nprintln(\"\"\"a\\n\$n\n\${n + 1}\"\"\"\")")
+        assertPrints("1 2 3 2\n", "var x = 1\nval a = Array<Int>(1)\na[0] = 2\nprintln(\"\$x \${++x} \${x++ + 1} \${a[0]}\")")
+        assertPrints("big\n", "val n = 5\nprintln(\"\${if n > 3 { \"big\" } else { \"small\" }}\")")
+        assertPrints("true\nfalse\n", "val n = 5\nprintln(\"a\$n\" == \"a5\")\nprintln(\"a\$n\" == \"a\")")
+        assertPrints("true\n", "val a = Array<Int>(1)\nval b = Array<String>(1)\nprintln(\"\$a\" == \"\" + a && \"\$b\" != \"\$a\")")
+        assertPrints("\u0001\u00025\u0001\n", "val n = 5\nprintln(\"\\u{1}\\u{2}\$n\\u{1}\")") // StringConcatFactory が使う文字
+        assertPanics("val x = 9223372036854775807\nprintln(\"\${x - 1}\")\nprintln(\"\${x}\" +\n  \"\${x + 1}\")", 4, "9223372036854775806\n")
+        assertError("println(\"\${nope}\")", "nope", "cannot be found")
+        assertEquals(2, compile("fun main() { println(\"\${nope} \${1 + \"a\"}\") }").diagnostics.size)
+        assertError("println(\"\${9223372036854775808}\")", "9223372036854775808", "does not fit in Int")
+        assertError("println(\"\${println(1)}\")", "println(1)", "not yet supported")
+        assertError("val n = 1\nval x: Int = \"\$n\"", "\"\$n\"", "is String, but Int is expected")
+        assertError("val n = 1\n\"\$n\"", "\"\$n\"", "not used")
+        assertError("val x: Int\nprintln(\"\$x\")", "x", "not been assigned")
+    }
+
+    @Test
+    fun `5_7_2 文字列の連結`() {
+        assertPrints("a1\na12\na3\na-1true\n", "val n = 1\nprintln(\"a\" + n)\nprintln(\"a\" + n + 2)\nprintln(\"a\" + (n + 2))\nprintln(\"a\" + -n + true)")
+        assertPrints("ab1c\n", "val n = 1\nprintln(\"a\" + (\"b\" + n) + \"c\")")
+        assertPrints("a\nab\nab5\n", "var s = \"\"\ns += \"a\"\nprintln(s)\ns += \"b\"\nprintln(s)\ns += 5\nprintln(s)")
+        assertPrints("a12\n2\n", "var x = 1\nprintln(\"a\" + x++ + x)\nprintln(x)")
+        assertPrints("ab\n", "var s = \"a\"\ns += if true { s = \"z\"; \"b\" } else { \"\" }\nprintln(s)") // 右辺より先に s を読む
+        assertPanics("val x = 9223372036854775807\nval s = \"a\" +\n  (x + 1)", 3)
+        for (use in listOf("1 + \"a\"" to "Int and String", "true + \"a\"" to "Boolean and String", "1 + 2 + \"a\"" to "Int and String")) {
+            assertError("println(${use.first})", use.first, "'+' cannot be applied to ${use.second}")
+        }
+        assertError("var n = 1\nn += \"a\"", "n += \"a\"", "'+=' cannot be applied to Int and String")
+        assertError("println(\"a\" + 9223372036854775808)", "9223372036854775808", "does not fit in Int")
+        assertError("val s = \"a\"\ns += 1", "s", "declare it with 'var'")
+    }
+
+    @Test
+    fun `6_4_4 配列の要素への連結`() {
+        val t = "fun t(n: Int): Int { println(n); return n }\n"
+        assertFilePrints("0\n5\na5!\n", "${t}fun main() { val xs = Array<String>(1); xs[0] = \"a\"; xs[t(0)] += \"\${t(5)}\" + \"!\"; println(xs[0]) }")
+        assertPrints("ab\n", "val xs = Array<String>(1)\nxs[0] = \"a\"\nxs[0] += if true { xs[0] = \"z\"; \"b\" } else { \"\" }\nprintln(xs[0])")
+        assertPrints("1true\n", "val xs = Array<String>(1)\nvar i = 0\nxs[i++] += 1\nxs[i - 1] += true\nprintln(xs[0])")
+        val (output, panic) = execute(compile("${t}fun main() { val xs = Array<String>(1); xs[1] += t(5) }"))
+        assertIs<IndexOutOfBoundsException>(panic)
+        assertEquals("", output)
+        assertPanics("val xs = Array<String>(1)\nval x = 9223372036854775807\nxs[0] += \"a\" +\n  (x + 1)", 4)
+        assertError("val xs = Array<String>(1)\nxs[0] -= 1", "xs[0] -= 1", "'-=' cannot be applied to String and Int")
+    }
+
+    @Test
+    fun `連結の途中で抜ける`() {
+        assertPrints("a0\na1\nend\n", "var n = 0\nwhile true { println(\"a\$n\${if n > 1 { break } else { \"\" }}\"); n++ }\nprintln(\"end\")")
+        assertPrints("1\n3\n", "for i in 1 .. 3 { println(\"\" + i + (if i == 2 { continue } else { \"\" })) }")
+        assertPrints("0\n", "val xs = Array<String>(1)\nvar n = 0\nwhile true { xs[0] += \"\$n\" + (if n > 0 { break } else { n++; \"\" }) }\nprintln(xs[0])")
+        assertPrints("", "var s = \"a\"\ns += return\nprintln(s)")
+        assertPrints("", "println(\"a\${return}b\")")
+        assertFilePrints("7\n", "fun f(): Int { val s = \"a\" + 1 + return 7 }\nfun main() { println(f()) }")
+    }
+
+    @Test
+    fun `長い連結`() {
+        // StringConcatFactory の引数の上限(200)の前後。Int は 2 つ分に数える
+        for (count in listOf(99, 100, 101, 199, 200, 201, 1_000)) {
+            assertPrints("7".repeat(count) + "\n", "val n = 7\nprintln(\"" + "\$n".repeat(count) + "\")")
+            assertPrints("-" + "ab".repeat(count) + "\n", "val a = \"a\"\nprintln(\"-\"" + " + a + \"b\"".repeat(count) + ")")
+            assertPrints("x" + "ab".repeat(count) + "\n", "val a = \"a\"\nval xs = Array<String>(1)\nxs[0] = \"x\"\nxs[0] += \"" + "\${a}b".repeat(count) + "\"\nprintln(xs[0])")
+        }
+        // 途中で抜けるとき、前半をつないだ値もスタックから下ろす
+        assertPrints("end\n", "val n = 7\nwhile true { println(\"" + "\$n".repeat(250) + "\${break}\") }\nprintln(\"end\")")
+        // 定数の長さの上限
+        for (unit in listOf("a", "あ", "\u0000")) {
+            for (length in listOf(21_644, 21_645, 21_646, 65_536)) {
+                val text = unit.repeat(length)
+                assertPrints("${text}7${text}7\n", "val n = 7\nprintln(\"$text\${n}$text\${n}\")")
+            }
+        }
+        assertPrints("\u0001a\u0002".repeat(20_000) + "7\n", "val n = 7\nprintln(\"" + "\\u{1}a\\u{2}".repeat(20_000) + "\$n\")")
+        val sum = "\"\" + " + List(10_000) { "\"a\"" }.joinToString(" + ")
+        assertPrints("a".repeat(10_000) + "\n", "println($sum)")
+    }
+
+    @Test
+    fun `連結のコード`() {
+        fun count(body: String) = codeOf(compile("fun main() {\nval n = 7\nval s = \"s\"\n$body\n}")).elementList().count { it is InvokeDynamicInstruction }
+        assertEquals(1, count("println(\"a\$n\" + s + \"b\${n + 1}\" + (s + n))")) // 1 回にまとめる
+        assertEquals(0, count("println(\"a\" + 1 + true + \"\${2}\")")) // コンパイル時につなぐ
+        assertEquals(0, count("println(\"a\" + \"\\u{1}\" + \"b\\u{2}\")"))
+        assertEquals(0, count("println(\"\$n\")\nprintln(\"\" + s)"))
     }
 
     @Test
@@ -1075,6 +1167,8 @@ class CompilerTest {
             "var i = 0\nwhile true { while i < a.size { i++ }; i = 0; if k > 0 { break } }",
             "var i = 0\nwhile i < 2147483647 { i++ }",
             "var i = 0\nwhile i <= 2147483645 { i += 2 }",
+            "var i = 0\nwhile i < a.size { println(\"\${i++}\") }",
+            "var i = 0\nwhile i < a.size { println(\"\" + ++i) }",
             "var i = 0\nwhile i > -2147483648 { i -= 1 }",
             "var i = 0\nwhile i < a.size { while k > 0 { if k == 5 { break } }; i -= -1 }",
             "var i = 0\nfor x in a { if x > k { i = 3 } }\nprintln(i)", // 足し引きがない
@@ -1083,6 +1177,8 @@ class CompilerTest {
         val wide = listOf(
             "var i = 0\nwhile i < k { i++ }",
             "var i = k\nwhile i < a.size { i++ }",
+            "var i = 0\nwhile i < k { println(\"\${i++}\") }",
+            "var i = 0\nwhile i < k { println(\"\" + ++i) }",
             "var i = 0\nwhile i < a.size { i = k }",
             "var i = 0\nwhile i < a.size { i += k }",
             "var i = 1\nwhile i < a.size { i = i * 2 }",
@@ -1133,6 +1229,8 @@ class CompilerTest {
         // 条件は毎回調べる。変数のほかの計算は 64 ビットでする
         assertPrints("3\n4\n", "var a = Array<Int>(9)\nvar i = 0\nwhile i < a.size { if i == 2 { a = Array<Int>(3) }; i++ }\nprintln(i)\nprintln(i + a[0] + 1)")
         assertPrints("4294967294\n4611686014132420609\n", "var i = 2147483646\nwhile i < 2147483647 { i++; println(i + i); println(i * i) }")
+        // 連結の中でだけ変わる変数
+        assertPrints("a21474836472147483648\n2147483648\n2147483648\n", "var i = 2147483647\nprintln(\"a\${i++}\" + i)\nvar j = 2147483647\nprintln(\"\" + ++j)\nvar k = 2147483647\nval xs = Array<String>(1)\nxs[0] += \"\${++k}\"\nprintln(xs[0])")
         // while の外でも足す変数は、32 ビットを超える
         assertPrints("2147483648\n", "var i = 2147483646\nwhile i < 2147483647 { i++ }\ni++\nprintln(i)")
         assertPrints("1\n2\n3\n", "val xs = Array<Int>(3)\nxs[0] = 3; xs[1] = 1; xs[2] = 2\nfor i in 1 ..< xs.size { val x = xs[i]; var j = i - 1; while j >= 0 && xs[j] > x { xs[j + 1] = xs[j]; j -= 1 }; xs[j + 1] = x }\nfor x in xs { println(x) }")
@@ -1183,14 +1281,16 @@ class CompilerTest {
         "05-expressions/logical-operator-errors", "05-expressions/equality-evaluates-both-operands",
         "05-expressions/if-used-as-an-expression-needs-else", "05-expressions/branch-not-assignable-to-the-expected-type",
         "05-expressions/if-used-as-a-statement", "05-expressions/variables-of-the-initializer-in-else-if",
-        "05-expressions/return-and-the-return-type", "06-statements/loop-with-the-condition-true",
+        "05-expressions/return-and-the-return-type", "05-expressions/template-expressions-left-to-right", "05-expressions/template-of-an-array",
+        "06-statements/loop-with-the-condition-true",
         "06-statements/loop-with-the-condition-true-and-a-break", "06-statements/unreachable-statement",
         "06-statements/local-variable-without-an-initializer", "06-statements/hiding", "06-statements/variable-in-its-own-initializer",
         "06-statements/val-not-assigned-on-every-path", "06-statements/val-in-a-loop", "06-statements/val-in-a-loop-that-is-left",
         "06-statements/do-while-condition-uses-the-body", "06-statements/continue-that-skips-a-declaration", "06-statements/while-and-do-while",
         "06-statements/conditions-of-loops-must-be-boolean", "06-statements/continue-in-while-and-do-while",
         "06-statements/order-of-an-assignment", "06-statements/index-is-checked-after-the-value", "06-statements/compound-assignment-evaluates-the-target-once",
-        "06-statements/range-bounds-are-evaluated-once",
+        "06-statements/range-bounds-are-evaluated-once", "06-statements/local-variable-assigned-later",
+        "06-statements/variables-of-if-initializers", "06-statements/labeled-break-and-continue",
         "10-program-execution/main-without-a-parameter", "10-program-execution/main-with-an-expression-body",
     )
 

@@ -835,13 +835,7 @@ internal class BodyChecker(
                 TRUE, FALSE -> Operand.Typed(Expression.Bool(syntax.literal.kind == TRUE))
                 else -> unsupportedExpression(syntax)
             }
-        is StringLiteral ->
-            if (syntax.parts.all { it is StringLiteral.Text }) {
-                Operand.Typed(Expression.Text(syntax.parts.joinToString("") { (it as StringLiteral.Text).value!! }))
-            } else {
-                unsupported(syntax.node, "A string template is")
-                null
-            }
+        is StringLiteral -> string(syntax)?.let { Operand.Typed(it) }
         is NameExpression -> read(syntax)
         is PrefixExpression -> prefix(syntax)
         is PostfixExpression -> when (syntax.operator.kind) {
@@ -856,6 +850,18 @@ internal class BodyChecker(
         is BreakExpression -> jump(syntax, syntax.label, isBreak = true)?.let { Operand.Typed(it) }
         is ContinueExpression -> jump(syntax, syntax.label, isBreak = false)?.let { Operand.Typed(it) }
         else -> unsupportedExpression(syntax)
+    }
+
+    private fun string(syntax: StringLiteral): Expression? {
+        val syntaxParts = syntax.parts
+        if (syntaxParts.all { it is StringLiteral.Text }) return Expression.Text(syntaxParts.joinToString("") { (it as StringLiteral.Text).value!! })
+        val parts = syntaxParts.map { // 5.3。誤りがあっても、残りの式を調べる
+            when (it) {
+                is StringLiteral.Text -> Expression.Text(it.value!!)
+                is StringLiteral.Template -> expression(it.expression!!)
+            }
+        }
+        return if (null in parts) null else Expression.Template(parts.filterNotNull(), syntax.node.start)
     }
 
     /** 値として使う [expression]。`Unit` の値には、まだ対応していない */
@@ -1031,14 +1037,11 @@ internal class BodyChecker(
     /** @param left 型が分からなければ null。そのときは、[right] の整数リテラルが収まるかも分からない */
     private fun arithmetic(
         at: SyntaxNode, operator: ArithmeticOperator, operatorToken: Token, left: Operand.Typed?, right: Operand?, rightSyntax: ExpressionSyntax,
-    ): Expression.Arithmetic? {
+    ): Expression.Operation? {
         if (left == null || right == null) return null
         val a = left.expression
-        if (a.type == Type.STRING && operator == ArithmeticOperator.PLUS) { // 5.7.2
-            unsupported(at, "String concatenation is")
-            return null
-        }
         val b = typed(rightSyntax, right) ?: return null
+        if (a.type == Type.STRING && operator == ArithmeticOperator.PLUS) return Expression.Concatenation(a, b, operatorToken.start) // 5.7.2
         if (a.type != Type.INT || b.type != Type.INT) {
             cannotApply(at, operatorToken, a.type, b.type)
             return null

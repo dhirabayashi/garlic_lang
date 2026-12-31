@@ -70,6 +70,7 @@ sealed interface Statement {
     /**
      * 配列の要素への複合代入(6.4.4)。添字は、[operand] を評価する前に調べる。値を使わない `xs[i]++` も、これで表す
      *
+     * @property operator 要素の型が [Type.STRING] なら、いつも [ArithmeticOperator.PLUS] で、文字列の連結を表す
      * @property operatorStart 演算子の位置。panic したときに、この行を示す
      */
     class UpdateElement(
@@ -122,9 +123,28 @@ sealed interface Expression {
         override val type get() = variable.type
     }
 
+    /**
+     * 文字列テンプレート(5.3)
+     *
+     * @property parts 書いた順に並ぶ。型は、どれでもよい
+     */
+    class Template(val parts: List<Expression>, val start: Int) : Expression {
+        override val type get() = Type.STRING
+    }
+
+    /** 複合代入にも使える二項演算 */
+    sealed interface Operation : Expression {
+        val right: Expression
+    }
+
     /** @property operatorStart 演算子の位置。panic したときに、この行を示す */
-    class Arithmetic(val operator: ArithmeticOperator, val left: Expression, val right: Expression, val operatorStart: Int) : Expression {
+    class Arithmetic(val operator: ArithmeticOperator, val left: Expression, override val right: Expression, val operatorStart: Int) : Operation {
         override val type get() = Type.INT
+    }
+
+    /** 文字列の連結(5.7.2)。[left] の型は [Type.STRING] で、[right] の型は、どれでもよい */
+    class Concatenation(val left: Expression, override val right: Expression, val operatorStart: Int) : Operation {
+        override val type get() = Type.STRING
     }
 
     class Negate(val operand: Expression, val operatorStart: Int) : Expression {
