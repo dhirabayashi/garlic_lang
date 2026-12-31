@@ -407,6 +407,7 @@ internal class FunctionBody(private val source: SourceText, private val self: Cl
                 }
                 compare(condition, expected, target)
             }
+            is Expression.InRange -> inRange(condition, expected, target)
             else -> {
                 expression(condition)
                 if (isReachable) branch(if (expected) Opcode.IFNE else Opcode.IFEQ, target)
@@ -432,6 +433,41 @@ internal class FunctionBody(private val source: SourceText, private val self: Cl
         }
         branch(opcode(comparison.operator, expected), target)
     }
+
+    /** 値が範囲に入っているかどうかが [expected] と同じなら [target] に飛ぶ。空の範囲には、どの値も入らない(5.7.4) */
+    private fun inRange(test: Expression.InRange, expected: Boolean, target: Target) = temporaries {
+        /** 式の値をスタックに積むコード。後で何度でも積めるように、値を一時変数に入れておく */
+        fun evaluate(expression: Expression): () -> Unit {
+            expression(expression)
+            if (!isReachable) return {}
+            val slot = newSlot(TypeKind.LONG)
+            code.lstore(slot)
+            return { code.lload(slot) }
+        }
+        // 両端が定数か変数なら、評価しても何も起きないので、比べるときに積む
+        val areBoundsSimple = isSimple(test.from) && isSimple(test.to)
+        val value = if (areBoundsSimple && isSimple(test.value)) ({ expression(test.value) }) else evaluate(test.value)
+        val from = if (areBoundsSimple) ({ expression(test.from) }) else evaluate(test.from)
+        val to = if (areBoundsSimple) ({ expression(test.to) }) else evaluate(test.to)
+        if (!isReachable) return
+        lineNumber(test.operatorStart)
+        val outside = if (expected) Target(code.newLabel()) else target
+        value()
+        from()
+        code.lcmp()
+        branch(Opcode.IFLT, outside)
+        value()
+        to()
+        code.lcmp()
+        if (expected) {
+            branch(if (test.isInclusive) Opcode.IFLE else Opcode.IFLT, target)
+            bind(outside)
+        } else {
+            branch(if (test.isInclusive) Opcode.IFGT else Opcode.IFGE, target)
+        }
+    }
+
+    private fun isSimple(expression: Expression) = expression is Expression.Int64 || expression is Expression.Read
 
     /** [target] に飛んでいれば [ifJumped] を、そうでなければ逆の値を、スタックに積む */
     private fun loadJumpResult(target: Target, ifJumped: Boolean) {
@@ -526,7 +562,7 @@ internal class FunctionBody(private val source: SourceText, private val self: Cl
             }
             is Expression.NewArray -> newArray(expression)
             is Expression.Bool -> code.loadConstant(if (expression.value) 1 else 0)
-            is Expression.Compare, is Expression.Logical, is Expression.Not -> {
+            is Expression.Compare, is Expression.InRange, is Expression.Logical, is Expression.Not -> {
                 val otherwise = Target(code.newLabel())
                 jumpIf(false, expression, otherwise)
                 loadJumpResult(otherwise, ifJumped = false)
@@ -803,7 +839,7 @@ internal class FunctionBody(private val source: SourceText, private val self: Cl
         for (variable in inner.filter { it in ended }) {
             val slot = slots.remove(variable)!!
             // 定数プールに入らない長さの名前は、デバッガに見せない
-            if (variable.name.length <= MAX_CHUNK) {
+            if (!variable.isHidden && variable.name.length <= MAX_CHUNK) {
                 code.localVariable(slot.index, variable.name, if (slot.isNarrowed) CD_int else descriptor(variable.type), slot.start, end)
             }
         }

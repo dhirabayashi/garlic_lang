@@ -147,7 +147,7 @@ class CompilerTest {
         for ((statement, target) in listOf(
             "a.b += 1" to "a.b", "for c in \"ab\" { println(c) }" to "\"ab\"", "for x in return { }" to "return", "for i in \"a\" .. \"b\" { }" to "\"a\" .. \"b\"",
             "for (a, b) in Array<Int>(1) { println(a) }" to "(a, b)", "for i: Int32 in 0 .. 1 { println(i) }" to "Int32", "val r = 0 ..< 3" to "0 ..< 3",
-            "val b = 1 in 0 ..< 3" to "1 in 0 ..< 3", "println(\"abc\"[0])" to "\"abc\"[0]", "println(\"abc\".size)" to "\"abc\".size",
+            "val b = 1 in Array<Int>(1)" to "Array<Int>(1)", "val b = 1 in (\"a\")" to "(\"a\")", "println(\"abc\"[0])" to "\"abc\"[0]", "println(\"abc\".size)" to "\"abc\".size",
             "Array<Int>(1)[0] &+= 1" to "Array<Int>(1)[0] &+= 1", "val xs: Array<Int32>" to "Array<Int32>", "val xs: Array<Array<Int>>" to "Array<Array<Int>>",
             "val xs = Array<Int?>(3)" to "Int?", "val xs = Array<Int>(3) { it }" to "Array<Int>(3) { it }", "val xs: Array<Int> = Array(3)" to "Array(3)",
             "val xs = Array<Int>(3); println(xs.indices)" to "xs.indices", "val xs = Array<Int>(3); println(xs.size.a)" to "xs.size.a", "val xs = Array<Int>(3); println(xs?.size)" to "xs?.size",
@@ -437,6 +437,158 @@ class CompilerTest {
         assertError("if true { 1 } else { println(1) }", "1", "not used")
         assertError("if val n: Int; true { }", "val n: Int", "needs an initializer")
         assertError("if val n = 1; n > 0 { }\nprintln(n)", "n", "'n' cannot be found")
+    }
+
+    @Test
+    fun `5_12 when`() {
+        val name = "fun name(n: Int): String = when n {\n0 -> \"zero\"\n1, 2 -> \"small\"\nin 3 ..< 10 -> \"medium\"\n!in -5 .. 100 -> \"far\"\nelse -> { val s = \"large\"; s }\n}\n"
+        assertFilePrints("zero\nsmall\nmedium\nmedium\nlarge\nfar\nlarge\nfar\n", "${name}fun main() {\nfor n in 0 .. 0 { println(name(n)) }\nprintln(name(2)); println(name(3)); println(name(9)); println(name(10)); println(name(101)); println(name(-5)); println(name(-6))\n}")
+        assertPrints("b\n", "val s = \"x\" + 1\nwhen s { \"x\" -> println(\"a\"); \"x1\" -> println(\"b\"); else -> println(\"c\") }")
+        assertPrints("-1\n1\n0\n", "for x in -1 .. 1 {\nif x == 0 { continue }\nprintln(when { x < 0 -> -1; else -> 1 })\n}\nwhen { }\nprintln(when { else -> 0 })")
+        // 対象は、枝がなくても 1 回だけ評価する。対象の変数が後で変わっても、対象の値は変わらない
+        assertFilePrints("s\ns\n1\ns\n", "fun s(): Int { println(\"s\"); return 1 }\nfun main() {\nwhen s() { }\nprintln(when s() { else -> 1 })\nwhen s() { 2 -> println(2) }\n}")
+        assertPrints("5\n7\n", "var x = 5\nwhen x { x++ + 1 -> println(0); x -> println(1); x - 1 -> println(5) }\nx++\nprintln(x)")
+        assertPrints("true\nfalse\n", "val a = Array<Int>(1)\nval b = Array<Int>(1)\nprintln(when a { a -> true; else -> false })\nprintln(when a { b -> true; else -> false })")
+        assertPrints("9\n", "println(when val x = 3 { 3 -> x * x; else -> 0 })")
+        assertPrints("3\n1\n", "val x = 1\nwhen val x: Int = x + 2 { x -> println(x) }\nprintln(x)")
+        assertPrints("1\n2\n", "var n = 0\nwhen 1 { 1 -> n += 1 }\nprintln(n)\nwhen 1 { 1 -> while n < 2 { n++ } }\nprintln(n)")
+        assertPrints("a1\n", "println(\"a\" + when 1 { 1 -> when { true -> 1; else -> 2 }; else -> 3 })")
+        assertPrints("0\n2\n", "for i in 0 ..< 5 { println(1 + when i { 1 -> continue; 3 -> break; else -> i - 1 } + 0) }")
+    }
+
+    @Test
+    fun `5_12_1 when のガード`() {
+        assertFilePrints(
+            "guard\nlong\nshort\nelse\n",
+            "fun g(b: Boolean): Boolean { println(\"guard\"); return b }\nfun f(n: Int, b: Boolean): String = when n {\n1 if g(b) -> \"long\"\n1 -> \"short\"\nin 5 .. 6 if b -> \"in\"\nelse -> \"else\"\n}\n" +
+                "fun main() {\nprintln(f(1, true))\nprintln(when 1 { 1 if 2 < 1 -> \"long\"; 1 -> \"short\"; else -> \"else\" })\nprintln(f(5, false))\n}",
+        )
+        assertError("when 1 { 1 if 1 -> println(1) }", "1", "Boolean is expected")
+        // ガードのある枝は網羅しない(5.12.2)
+        assertFileError("fun f(b: Boolean): Int = when b { true if b -> 1; false -> 2 }", "when b { true if b -> 1; false -> 2 }", "does not cover 'true'")
+        assertFilePrints("3\n", "fun f(b: Boolean, c: Boolean): Int = when b { true if c -> 1; false -> 2; (true) -> 3 }\nfun main() { println(f(true, false)) }")
+    }
+
+    @Test
+    fun `5_12_2 when の網羅`() {
+        val f = "fun f(b: Boolean): Int {\nval x: Int\nwhen b {\nfalse -> x = 1\ntrue -> return 2\n}\nreturn x\n}\n"
+        assertFilePrints("1\n2\n", "${f}fun main() { println(f(false)); println(f(true)) }")
+        assertFilePrints("1\n2\n", "fun f(b: Boolean): Int { when b { true, false -> { println(1); return 2 } } }\nfun main() { println(f(false)) }")
+        // 網羅した後の枝も、届くものとして調べる(6.1.2 の規則 2)
+        assertFileError("fun f(b: Boolean): Int { when b { true -> return 1; false -> return 2; else -> { } } }", "}", "reach its end")
+        assertFilePrints("2\n", "fun f(b: Boolean): Int { when b { true -> return 1; false -> return 2; else -> { } }; return 3 }\nfun main() { println(f(false)) }")
+        assertError("val b = 1 == 1\nwhen b { true -> println(1) }", "when b { true -> println(1) }", "does not cover 'false'")
+        assertError("val b = 1 == 1\nwhen b { }", "when b { }", "does not cover 'true' and 'false'")
+        assertError("val b = 1 == 1\nwhen b { !false -> println(1); false -> println(2) }", "when b { !false -> println(1); false -> println(2) }", "does not cover 'true'")
+        assertError("println(when 1 { 1 -> 2 })", "when 1 { 1 -> 2 }", "needs an 'else' entry")
+        assertError("println(when { true -> 2 })", "when { true -> 2 }", "needs an 'else' entry")
+        assertFileError("fun f(n: Int): Int { when n { 1 -> return 1 } }", "}", "reach its end")
+        assertFilePrints("1\n", "fun f(n: Int): Int { when n { 1 -> return 1; else -> while true { } } }\nfun main() { println(f(1)) }")
+    }
+
+    @Test
+    fun `when の代入の有無`() {
+        assertPrints("1\n", "val x: Int\nwhen 1 { 1 -> x = 1; else -> { x = 2 } }\nprintln(x)")
+        assertError("val x: Int\nwhen 1 { 1 -> x = 1 }\nprintln(x)", "x", "may not have been assigned")
+        assertError("val x: Int\nwhen 1 { 1 -> x = 1 }\nx = 2", "x", "may already have a value")
+        // 2 つ目からの条件は、評価しないこともある。次の枝に進むのは、すべて評価した後
+        val x = "var x: Int\nwhen 5 { 1, (if true { x = 1; 2 } else { x = 3; 4 }) -> "
+        assertError("${x}println(x); else -> { } }", "x", "may not have been assigned")
+        assertPrints("1\n", "${x}{ }; else -> println(x) }")
+        // ガードが false のときも、次の枝に進む
+        assertError("val x: Int\nwhen 1 { 1 if (if true { x = 1; true } else { x = 2; false }) -> println(x); else -> x = 3 }", "x", "may already have a value")
+    }
+
+    @Test
+    fun `when と、戻り値の型の推論、ジャンプ、ループの中の代入`() {
+        assertFilePrints("1\n7\n", "fun f(x: Int) = when x { 0 -> 1; else -> g(x) }\nfun g(x: Int) = x + 2\nfun main() { println(f(0)); println(f(5)) }")
+        for (declaration in listOf("fun f(x: Int) = when x { 0 -> 1; else -> f(x - 1) }", "fun f(x: Boolean) = when f(x) { true -> true; false -> false }")) {
+            assertTrue("depends on itself" in compile(declaration).diagnostics.single().message, declaration)
+        }
+        assertFileError("fun f(x: Int) = when x { 0 -> return 1; else -> 2 }", "return 1", "return type is inferred")
+        assertFileError("fun f(): Unit = when 1 { 1 -> println(1) }", "when 1 { 1 -> println(1) }", "needs an 'else' entry")
+        assertFilePrints(
+            "5\n6\n1\n",
+            "fun f(n: Int): Int { when n { 1 if return 5 -> println(0); 2 -> return 6 }; return when { return 1 -> 7; else -> 8 } }\nfun main() { println(f(1)); println(f(2)); println(f(3)) }",
+        )
+        assertError("val y: Int\nfor j in 0 ..< 2 { when j { 0 -> y = 1 } }", "y", "earlier iteration of the loop")
+        assertPrints("3\n", "val x: Int\nvar i = 0\nwhile true { when i { 3 -> { x = i; break }; else -> i++ } }\nprintln(x)")
+        assertError("val b = 1 == 1\nval x: Int\nwhen b { true -> x = 1; false -> x = 2; else -> { } }\nprintln(x)", "x", "may not have been assigned")
+        // 誤りを重ねない
+        assertError("val y: Int\nwhen { in (if true { y = 1; 2 } else { y = 2; 3 }) -> println(1) }\nprintln(y)", "in (if true { y = 1; 2 } else { y = 2; 3 })", "needs a 'when' with a subject")
+        assertError("val b = 1 == 1\nwhen b { true -> return }\nval s: Int = if b { 1 } else { 2 }\nprintln(s)", "when b { true -> return }", "does not cover 'false'")
+        assertFileError("fun f(b: Boolean): Int { when b { true -> return 1 } }", "when b { true -> return 1 }", "does not cover 'false'")
+        val errors = compile("fun main() {\nval b = 1 == 1\nwhen b { true -> return }\nprintln(if b { println(1) } else { println(2) })\n}").diagnostics
+        assertTrue(errors.none { "Nothing" in it.message }, "$errors")
+    }
+
+    @Test
+    fun `when の誤り`() {
+        assertError("when \"a\" { 1 -> println(1); else -> { } }", "1", "never equal")
+        assertError("val n = 1\nwhen n { n > 3 -> println(1) }", "n > 3", "omit the subject")
+        assertError("when { 1 -> println(1) }", "1", "Boolean is expected")
+        assertError("when { in 0 ..< 5 -> println(1) }", "in 0 ..< 5", "needs a 'when' with a subject")
+        assertError("when { is Int -> println(1) }", "is Int", "needs a 'when' with a subject")
+        assertError("when \"a\" { in 0 ..< 5 -> println(1) }", "in 0 ..< 5", "String cannot be in a range")
+        assertError("when 1 { 1 -> 2 }", "2", "not used")
+        assertError("val s: String = when 1 { 1 -> \"a\"; else -> 2 }", "2", "String is expected")
+        assertError("val s: Int = when 1 { 1 -> 1; else -> { } }", "{ }", "Unit, but Int is expected")
+        assertError("when val x = 1 { 1 -> x = 2 }", "x", "the variable of a 'when'")
+        assertError("when val x = 1 { 1 -> { } }\nprintln(x)", "x", "cannot be found")
+        assertError("when nope { 1 -> println(1); \"a\" -> println(2) }", "nope", "cannot be found")
+        assertError("val x = when nope { 1 -> 100000000000000000000 }\nprintln(x + 1)", "nope", "cannot be found")
+        assertError("when val x: String = 1 { \"a\" -> println(x) }", "1", "String is expected")
+        assertError("when 9223372036854775808 { 1 -> println(1) }", "9223372036854775808", "does not fit in Int")
+        assertError("when 1 { 9223372036854775808 -> println(1) }", "9223372036854775808", "does not fit in Int")
+        val b = "val b = 1 == 1\n"
+        assertError("${b}when b { 1 -> println(1); false -> println(2) }", "1", "never equal") // 網羅の誤りを重ねない
+        for ((statement, at) in listOf(
+            "when 1 { is Int -> println(1) }" to "is Int", "when 1 { in Array<Int>(1) -> println(1) }" to "Array<Int>(1)", "when return { 1 -> println(1) }" to "return",
+            "when 1 { return -> println(1) }" to "return", "println(when 1 { 1 -> 1; else -> \"a\" })" to "when 1 { 1 -> 1; else -> \"a\" }",
+            "when println(1) { else -> { } }" to "println(1)", "when val x: Int32 = 1 { 1 -> println(x) }" to "Int32",
+        )) assertError(statement, at, "not yet supported")
+    }
+
+    @Test
+    fun `5_7_4 in と範囲`() {
+        val v = "fun v(n: Int): Int { println(n); return n }\n"
+        for ((value, expected) in listOf(-1 to "false false", 0 to "true true", 2 to "true true", 3 to "true false", 4 to "false false")) {
+            val (inclusive, exclusive) = expected.split(" ").map { it.toBoolean() }
+            assertPrints("$inclusive\n$exclusive\n${!inclusive}\n${!exclusive}\n", "val x = $value\nval n = 3\nprintln(x in 0 .. n)\nprintln(x in (0 ..< n))\nprintln(x !in 0 .. n)\nprintln(!(x in 0 ..< n))")
+            // 評価の順序(5.1.1)と、if の条件の中
+            assertFilePrints("$value\n0\n3\n$inclusive\n", "${v}fun main() { if v($value) in v(0) .. v(3) { println(true) } else { println(false) } }")
+        }
+        assertPrints("false\nfalse\nfalse\n", "val x = 1\nprintln(x in 2 .. 0)\nprintln(x in 1 ..< 1)\nprintln(x in 3 .. -1)")
+        val limits = "val min = -9223372036854775808\nval max = 9223372036854775807\n"
+        assertPrints("true\ntrue\nfalse\ntrue\n", "${limits}println(max in min .. max)\nprintln(min in min .. max)\nprintln(max in min ..< max)\nprintln(0 in min ..< max)")
+        // 前の値を読んでから、範囲の中で変数が変わる
+        assertPrints("true\n4\nfalse\n", "var x = 3\nprintln(x in 0 .. x++)\nprintln(x)\nprintln(x in x++ + 1 .. 9)")
+        assertPrints("true\nfalse\n1\n", "println(1 in 0 .. 2 == true)\nprintln(1 in 0 .. 2 && 5 in 0 ..< 5)\nvar i = 0\nwhile i !in 1 .. 2 { i++ }\nprintln(i)")
+        assertPrints("1\nfalse\n", "val a = Array<Int>(2)\nfor i in 0 ..< 1 { println(1 + if i in 0 ..< a.size { 0 } else { 5 }) }\nprintln(2 in 0 ..< a.size)")
+        assertPanics("val z = 0\nprintln(1 in\n0 ..\n1 / z)", 4)
+        assertError("println(\"a\" in 0 .. 1)", "\"a\" in 0 .. 1", "String cannot be in a range")
+        assertError("println(1 in 0 .. \"a\")", "0 .. \"a\"", "cannot be applied")
+        assertError("println(9223372036854775808 in 0 .. 1)", "9223372036854775808", "does not fit in Int")
+        assertError("1 in 0 .. 1", "1 in 0 .. 1", "not used")
+    }
+
+    @Test
+    fun `when のコード`() {
+        // 対象を入れる変数は見せない。範囲のオブジェクトは作らない
+        val result = compile("fun main() {\nval a = 3\nwhen a + 1 {\nin 0 .. 3 -> println(1)\nelse ->\nprintln(2)\n}\nwhen val b = a { 3 -> println(b) }\nval c = 4\nprintln(c)\n}")
+        assertEquals("2\n3\n4\n", run(result))
+        val code = codeOf(result)
+        assertTrue(code.elementList().none { it is NewObjectInstruction })
+        val table = code.findAttribute(Attributes.localVariableTable()).get().localVariables()
+        assertEquals(setOf("a:0", "b:2", "c:2"), table.map { "${it.name().stringValue()}:${it.slot()}" }.toSet())
+        assertPanics("val z = 0\nwhen 1 {\n2,\n1 / z -> println(1)\n}", 4)
+        assertPanics("val z = 0\nwhen 1 / z {\n2 -> println(1)\n}", 2)
+        // when の枝の中の足し引きも、if と同じに数える
+        assertEquals(listOf("I"), loopVariableTypes("var i = 0\nwhile i < a.size - 1 { when k { 1 -> i++; else -> i += 1 } }"))
+        // 長い when と、長い条件の並び
+        val entries = (1..2_000).joinToString("\n") { "$it -> println(-$it)" }
+        assertFilePrints("-2000\n", "fun main() { when 2000 {\n$entries\n} }")
+        assertPrints("1\n", "when 3000 { ${(1..3_000).joinToString()} -> println(1) }")
     }
 
     @Test
@@ -1268,7 +1420,7 @@ class CompilerTest {
         "01-lexical-structure/comment-markers-in-string", "01-lexical-structure/block-comment-acts-as-line-terminator",
         "01-lexical-structure/quoted-underscore", "01-lexical-structure/quoted-same-as-plain", "01-lexical-structure/explicit-semicolons",
         "01-lexical-structure/operator-at-line-start", "01-lexical-structure/return-at-line-end", "01-lexical-structure/soft-keywords-as-names",
-        "01-lexical-structure/integer-literals", "01-lexical-structure/label-before-loop", "01-lexical-structure/ranges-of-literals", "02-syntax/no-block-statement", "02-syntax/double-negation", "02-syntax/postfix-on-next-line",
+        "01-lexical-structure/integer-literals", "01-lexical-structure/label-before-loop", "01-lexical-structure/ranges-of-literals", "02-syntax/no-block-statement", "02-syntax/double-negation", "02-syntax/postfix-on-next-line", "02-syntax/when-forms",
         "03-types/int-is-64-bit", "03-types/array-size", "03-types/array-size-too-large", "03-types/array-member-size", "03-types/array-member-size-is-a-val",
         "04-conversions/smallest-int-literal", "04-conversions/literal-arithmetic-rounds-toward-zero",
         "04-conversions/division-by-zero-at-run-time", "04-conversions/index-is-checked-in-64-bits", "04-conversions/negative-index",
@@ -1281,6 +1433,7 @@ class CompilerTest {
         "05-expressions/logical-operator-errors", "05-expressions/equality-evaluates-both-operands",
         "05-expressions/if-used-as-an-expression-needs-else", "05-expressions/branch-not-assignable-to-the-expected-type",
         "05-expressions/if-used-as-a-statement", "05-expressions/variables-of-the-initializer-in-else-if",
+        "05-expressions/subject-is-evaluated-once", "05-expressions/conditions-are-tried-from-left-to-right", "05-expressions/condition-that-can-never-be-equal", "05-expressions/conditions-without-a-subject", "05-expressions/statement-that-need-not-be-exhaustive",
         "05-expressions/return-and-the-return-type", "05-expressions/template-expressions-left-to-right", "05-expressions/template-of-an-array",
         "06-statements/loop-with-the-condition-true",
         "06-statements/loop-with-the-condition-true-and-a-break", "06-statements/unreachable-statement",
@@ -1290,7 +1443,7 @@ class CompilerTest {
         "06-statements/conditions-of-loops-must-be-boolean", "06-statements/continue-in-while-and-do-while",
         "06-statements/order-of-an-assignment", "06-statements/index-is-checked-after-the-value", "06-statements/compound-assignment-evaluates-the-target-once",
         "06-statements/range-bounds-are-evaluated-once", "06-statements/local-variable-assigned-later",
-        "06-statements/variables-of-if-initializers", "06-statements/labeled-break-and-continue",
+        "06-statements/variables-of-if-initializers", "06-statements/labeled-break-and-continue", "06-statements/jumps-in-a-when", "06-statements/val-assigned-on-every-path",
         "10-program-execution/main-without-a-parameter", "10-program-execution/main-with-an-expression-body",
     )
 

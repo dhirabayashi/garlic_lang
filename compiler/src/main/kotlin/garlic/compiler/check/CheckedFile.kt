@@ -42,8 +42,9 @@ sealed class Type(private val text: String) {
  * ローカル変数。同じ名前の別の変数もあるので、オブジェクトの同一性で区別する
  *
  * @property fixedValue 初期化子のある `val` なら、その初期化子。変数の値は、いつもこの式を評価した結果になる。ほかは null
+ * @property isHidden ソースにない変数か。デバッガには見せない
  */
-class LocalVariable(val name: String, val type: Type, val fixedValue: Expression? = null)
+class LocalVariable(val name: String, val type: Type, val fixedValue: Expression? = null, val isHidden: Boolean = false)
 
 /** ループの目印。`break` と `continue` の行き先を、オブジェクトの同一性で表す */
 class LoopId
@@ -188,6 +189,15 @@ sealed interface Expression {
         override val type get() = Type.BOOLEAN
     }
 
+    /**
+     * `in` の直後に範囲を書いた式。範囲のオブジェクトは作らない。どの値の型も [Type.INT] で、[value]、[from]、[to] の順に評価する
+     *
+     * @property isInclusive `..` か。そうでなければ `..<`
+     */
+    class InRange(val value: Expression, val from: Expression, val to: Expression, val isInclusive: Boolean, val operatorStart: Int) : Expression {
+        override val type get() = Type.BOOLEAN
+    }
+
     /** `&&` か `||` */
     class Logical(val isAnd: Boolean, val left: Expression, val right: Expression) : Expression {
         override val type get() = Type.BOOLEAN
@@ -198,8 +208,9 @@ sealed interface Expression {
     }
 
     /**
-     * `if`。`else if` の連鎖は、[branches] に並べる。
+     * `if` か `when`。`else if` の連鎖と、`when` の枝は、[branches] に並べる。`when` の対象は、最初の分岐の初期化文で変数に入れる。
      *
+     * @property otherwise なければ null。値を使う `when` にもないことがあり、そのときは、どれかの条件が必ず true になる
      * @property variables 初期化文で宣言した変数
      * @property type 値を使わなければ [Type.UNIT]
      */

@@ -205,7 +205,7 @@ private class VariableUses(body: Block) {
      */
     class Step(val amount: Long, val condition: Expression?, val branch: Branch?)
 
-    /** `if` の [index] 番目の分岐。[outer] は、その `if` のある分岐 */
+    /** `if` か `when` の [index] 番目の分岐。[outer] は、その `if` のある分岐 */
     class Branch(val outer: Branch?, val conditional: Expression.If, val index: Int)
 
     /** 文や式のある所。中身は [Step] と同じ */
@@ -284,6 +284,7 @@ private class VariableUses(body: Block) {
             is Expression.Size -> push(place, expression.array)
             is Expression.NewArray -> push(place, expression.size)
             is Expression.Compare -> push(place, expression.left, expression.right)
+            is Expression.InRange -> push(place, expression.value, expression.from, expression.to)
             is Expression.Logical -> push(place, expression.left, expression.right)
             is Expression.Not -> push(place, expression.operand)
             is Expression.If -> {
